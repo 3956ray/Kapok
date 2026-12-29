@@ -78,8 +78,8 @@ export function createJarvis({db, activeMember}: Pick<LearningDependencies,'db'|
       const max = task==='web' ? 200 : task==='transcribe' ? 4000000 : (task==='draft'||task==='keywords') ? 5000 : 0;
       if (typeof input!=='string'||!input.trim()||input.length>max) throw invalid();
       const unavailable = () => new DomainError('SERVICE_UNAVAILABLE',task==='web'?'联网服务暂不可用，可继续查队内内容。':'智能服务暂不可用，可继续使用文字搜索和编辑。',503,true);
-      if (!assistant) throw unavailable();
-      if (limit && !(await limit.limit({key: before.user.id})).success)
+      if (!assistant || !limit) throw unavailable();
+      if (!(await limit.limit({key: before.user.id})).success)
         throw new DomainError('SERVICE_UNAVAILABLE','智能请求过于频繁，请稍后重试。',429,true);
       try {
         const response = await assistant.fetch('https://jarvis.internal/'+task,{

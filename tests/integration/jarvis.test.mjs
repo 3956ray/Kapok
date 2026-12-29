@@ -59,6 +59,10 @@ test('Jarvis returns evidence from the correct video and only active time commen
 test('remote calls share a per-member allowance and leave local search usable',async t=>{
   const {db,ids}=await fixture(t);
   const keys=[];
+  let sent=false;
+  const missing=createService({db,jarvis:{async fetch(){sent=true;return Response.json({});}}});
+  await assert.rejects(missing.jarvis(member,'web',{input:'term'}),{status:503});
+  assert.equal(sent,false);
   const service=createService({db,
     jarvisLimit:{async limit({key}) { keys.push(key); return {success:false}; }},
     jarvis:{async fetch(){assert.fail('must not reach the assistant');}}
@@ -74,7 +78,7 @@ test('remote calls share a per-member allowance and leave local search usable',a
 test('Jarvis HTTP requires bound actor, forwards only input, rechecks membership after remote work',async t=>{
   const {db,ids}=await fixture(t);
   let calls=0;
-  const s=createService({db,jarvis:{async fetch(url,options){
+  const s=createService({db,jarvisLimit:{async limit(){return {success:true};}},jarvis:{async fetch(url,options){
     assert.equal(url,'https://jarvis.internal/web');
     assert.deepEqual(JSON.parse(options.body),{input:'zone offense'});
     calls++;
