@@ -161,6 +161,10 @@ try {
   assert.equal(saved.filter(r=>r.sourceKind==='learning_post'&&r.source?.title==='正手出盘示范').length,1);
   await open(m);
   await toggle();
+  assert.equal(await btn(history,'删除对话 '+q).count(),0);
+  await btn(history,q).click();
+  await turns.nth(3).waitFor();
+  await toggle();
   await btn(history,'删除对话 '+q).click();
   await btn(history,'取消删除').click();
   await btn(history,'删除对话 '+q).click();
@@ -173,8 +177,12 @@ try {
   // A denial on the next poll must remove loaded history even while the user is typing.
   await btn(remote,'最近三条视频').click();
   await remote.locator('.chat-turn').first().waitFor();
+  await other.route('**/api/v1/jarvis/history',route=>route.abort(),{times:1});
+  await other.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await remote.locator('.chat-main').getByText(/对话未同步/).waitFor();
   await box(other).fill('尚未发送');
   await other.route('**/api/v1/jarvis/history',async route=>{
+    assert.equal(route.request().postDataJSON().action,'check');
     const req=route.request();
     await route.fulfill({status:403,headers:{'X-Kapok-Actor':req.headers()['x-kapok-actor']},
       json:{error:{code:'FORBIDDEN',message:'账号已暂停',retryable:false},requestId:'test'}});

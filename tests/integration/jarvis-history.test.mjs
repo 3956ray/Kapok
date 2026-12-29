@@ -19,6 +19,7 @@ test('history only follows its authenticated owner, including exports, never a t
   const {service,db,ids,request,append,read,epoch}=await fixture(t);
   const id=crypto.randomUUID(),turn={...say('个人对话'),kind:'team',rows:[{title:'临时标题'}],answer:'临时答案',count:1};
   const {version}=await append(id,turn,true);
+  assert.deepEqual(await request({action:'check'}),{active:true});
   const live=await read();
   assert.equal(live.threads[0].title,'个人对话');
   assert.equal(live.turns[0].id,turn.id);
@@ -40,6 +41,7 @@ test('history only follows its authenticated owner, including exports, never a t
   await assert.rejects(request({action:'read'},null));
   assert.equal((await read()).turns.length,1);
   await db.prepare("UPDATE memberships SET status='paused' WHERE user_id=?").bind(ids.member).run();
+  await assert.rejects(request({action:'check'}),{code:'FORBIDDEN'});
   await assert.rejects(read(id));
   await assert.rejects(append(id,say('暂停')));
   assert.deepEqual((await service.exportOwnData(member)).jarvisHistory,[]);

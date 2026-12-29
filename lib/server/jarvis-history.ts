@@ -17,6 +17,7 @@ export async function history(db:D1Database,p:Principal|null,account:Member,body
   const permitted=action==='append'?['turn','create']:['version'];
   if(Object.keys(body).some(k=>!['action','id','epoch',...permitted].includes(k)))throw invalid();
   if(id!==undefined && (typeof id!=='string'||!validId(id)))throw invalid();
+  if(action==='check')return {active:true};
   const args=[m.teamId,user.id,m.id,m.epoch,...identityTuple(p)];
   const active=`EXISTS(SELECT 1 FROM memberships m JOIN users u ON u.id=m.user_id
     JOIN auth_identities a ON a.user_id=u.id WHERE m.team_id=? AND m.user_id=? AND m.id=? AND m.epoch=?

@@ -38,7 +38,13 @@ export function useConversations(ctx) {
   }
   async function sync(id,background=false) {
     const old=current.current;
-    if(background && (old.loading||old.saving||old.warning||read.current))return;
+    if(background && (old.loading||old.saving||read.current))return;
+    if(background && (old.warning||hold.current)){
+      // Keep checking access even when the composer or failed outbox prevents replacement.
+      // ctx.ask conceals and revalidates on an explicit denial.
+      try{await ctx.ask('history',{action:'check',epoch});}catch{ /* Retry on focus or next tick. */ }
+      return;
+    }
     read.current?.abort();
     const task=new AbortController();
     read.current=task;
@@ -125,7 +131,7 @@ export function useConversations(ctx) {
   }
   async function remove(id) {
     const thread=state.threads.find(t=>t.id===id);
-    if(!thread||thread.unseen||ctx.signal.aborted)return;
+    if(!thread||id!==state.id||thread.version!==state.version||thread.unseen||ctx.signal.aborted)return;
     read.current?.abort();
     commit({saving:true});
     try {
@@ -182,12 +188,12 @@ export function HistoryPanel({chat,disabled:busy}) {
             <button disabled={disabled} aria-current={chat.id===id?'true':undefined} onClick={()=>chat.choose(id)} title={title}>
               <MessageSquare size={14}/><span>{title}</span>
             </button>
-            <button disabled={disabled||unseen} aria-label={'删除对话 '+title} onClick={()=>chat.setConfirm(id)}><Trash2 size={15}/></button>
+            {id===chat.id&&<button disabled={disabled||unseen||chat.version!==chat.threads[i].version} aria-label={'删除对话 '+title} onClick={()=>chat.setConfirm(id)}><Trash2 size={15}/></button>}
           </div>}
         </div>;
       })}
     </div>
-    <p className="chat-storage">随账号同步，仅自己可见。保留最近 40 段对话，每段最多 60 轮。</p>
+    <p className="chat-storage">随账号同步，仅自己可见。保留最近 40 段，每段最多 60 轮。打开对话后可删除。</p>
   </aside>;
 }
 
