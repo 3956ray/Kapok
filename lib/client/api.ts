@@ -36,7 +36,9 @@ export async function withRequestDeadline<T>(run: (signal: AbortSignal) => Promi
   }
 }
 export async function api<T>(path: string, options?: { method?: 'POST' | 'PATCH' | 'PUT' | 'DELETE'; body?: unknown; key?: string; actorId: string; importPrecondition?: unknown; uploadTimeout?: boolean }, expectedActor?: string, signal?: AbortSignal): Promise<T> {
-  const requestKey = options ? pendingMutationKey(options.actorId, options.method ?? 'GET', path, options.body ?? {}, options.key ?? '') : '';
+  // Jarvis reads are POST to avoid putting private queries or audio into URL logs.
+  const jarvis = path.startsWith('jarvis/');
+  const requestKey = options && !jarvis ? pendingMutationKey(options.actorId, options.method ?? 'GET', path, options.body ?? {}, options.key ?? '') : '';
   return withRequestDeadline(async currentSignal => {
     const response = await fetch(`/api/v1/${path}`, {
       method: options?.method ?? 'GET', credentials: 'same-origin', cache: 'no-store', signal: currentSignal,
@@ -68,12 +70,12 @@ export async function api<T>(path: string, options?: { method?: 'POST' | 'PATCH'
     const body = await response.json() as ApiSuccess<T> | ApiErrorBody;
     currentSignal.throwIfAborted();
     if ('error' in body) {
-      if (options && response.status < 500 && !body.error.retryable) rejectMutationKey(options.actorId, options.method ?? 'GET', path, options.body ?? {}, requestKey, body.error.code);
+      if (options && !jarvis && response.status < 500 && !body.error.retryable) rejectMutationKey(options.actorId, options.method ?? 'GET', path, options.body ?? {}, requestKey, body.error.code);
       throw new ApiError(body);
     }
     if (!response.ok) throw new Error('暂时未能完成请求。');
     return body.data;
-  }, signal, !!options, options?.uploadTimeout === true);
+  }, signal, !!options && !jarvis, options?.uploadTimeout === true || jarvis);
 }
 // Keep one instance for an actor/form. Same normalized submission keeps its key after a network failure.
 export function createRequestKey() {

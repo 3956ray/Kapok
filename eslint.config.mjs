@@ -17,6 +17,7 @@ const eslintConfig = defineConfig([
     "!build/staging-wrangler.ts",
     ".superpowers/sdd/**",
     ".wrangler/staging-dry-run/**",
+    "jarvis/.wrangler/**",
     "next-env.d.ts",
   ]),
   {

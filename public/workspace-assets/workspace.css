@@ -3667,6 +3667,56 @@ kbd {
 .command-results button:hover {
   background: var(--soft);
 }
+.jarvis .modal-head { border: 0; margin: 0; }
+.jarvis-modes, .jarvis-actions, .jarvis-current {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.jarvis-modes { margin-bottom: 14px; gap: 4px; }
+.jarvis-modes button, .jarvis-actions button:not(.btn) {
+  color: var(--muted);
+  font-size: 14px;
+  padding: 8px 14px;
+  min-height: 40px;
+}
+.jarvis-modes [aria-pressed=true],.jarvis-modes button:hover { background: var(--soft); color: var(--ink); border-radius: 3px; }
+.jarvis .command-input { gap: 4px; padding-bottom: 5px; }
+.jarvis .command-input input { font-size: 16px; flex: 1; }
+.jarvis .command-input svg { flex-shrink: 0; }
+.jarvis-send, .jarvis .jarvis-voice {
+  min-width: 40px; min-height: 40px; display: inline-flex; align-items: center;
+  justify-content: center; color: var(--ink); border-radius: 50%;
+}
+.jarvis .jarvis-voice.live { width: auto; color: var(--red); font-size: 12px; gap: 4px; flex-shrink: 0; }
+.jarvis-send { background: var(--ink); color: var(--paper); }
+.jarvis-send:disabled { background: var(--soft); color: var(--muted); }
+.jarvis-current { margin-top: 12px; padding: 8px; font-size: 14px; overflow-wrap:anywhere; text-align:left; }
+.jarvis-row { display:flex; align-items: center; }
+.jarvis-row button { min-height:44px; }
+.jarvis-row button:first-child { flex:1; min-width:0; }
+.jarvis-row button:not(:first-child) { width:40px; justify-content:center; }
+.jarvis-row button[aria-pressed=true] { color:var(--paper); background:var(--ink); }
+.jarvis-row svg { flex-shrink:0; }
+.jarvis-index { font: 12px var(--sans,sans-serif); color: var(--muted); min-width: 1.25em; text-align:center; }
+.jarvis-row em,.jarvis-link small { display:block; color:var(--muted); font-size:12px; font-style:normal; line-height:1.6; }
+.jarvis-row em { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.jarvis .jarvis-help, .jarvis p[role] { font-size:13px; margin: 12px 0 4px; }
+.jarvis p[role=alert] { color:var(--red); }
+.jarvis-actions { justify-content:flex-end; margin-top:12px; }
+.jarvis .command-input textarea { flex:1; min-width:0; padding:8px 0; background:none; border:none; font-size:16px; resize:vertical; }
+.jarvis-review { display:grid; gap:12px; }
+.jarvis-review label { font-size:13px; display:grid; gap:5px; min-width:0; }
+.jarvis-review input,.jarvis-review textarea,.jarvis-review select {
+  font:inherit; font-size:16px; background:transparent; color:var(--ink); min-width:0; width:100%; padding:9px; border:1px solid var(--line); border-radius:4px;
+}
+.jarvis-link { display:block; margin:16px 0; font-size:14px; line-height:1.6; overflow-wrap:anywhere; }
+@media(max-width:540px) {
+  .modal.jarvis { padding:14px; }
+  .jarvis-row button:first-child { gap:5px; padding-inline:4px; }
+  .jarvis .command-results { max-height:39dvh; }
+}
 .command-empty {
   font-size: 13px;
   color: var(--muted);

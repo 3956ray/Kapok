@@ -5,8 +5,6 @@ import {
   BookOpen,
   ChevronRight,
   Clapperboard,
-  Layers,
-  CornerDownLeft,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
@@ -16,10 +14,9 @@ import {
   X,
 } from 'lucide-react';
 import { NavLink, useNav } from './router';
-import { kindName, useData } from './store';
-import { noteCategoryLabel } from './categories.js';
-import { catalogEntries, matchText } from './collection-model';
-import { Avatar, IconButton, Modal, Status, Tip, usePreference, WriteNoteIcon } from './ui';
+import { useData } from './store';
+import { Avatar, IconButton, Status, Tip, usePreference, WriteNoteIcon } from './ui';
+import { Jarvis } from './jarvis';
 const dests = [
   { to: '/trainings', name: '训练室', icon: Clapperboard },
   { to: '/growth', name: '成长记录', icon: BookOpen },
@@ -133,128 +130,11 @@ function NavBody({ narrow = false, mobile = false, onClose }) {
     </>
   );
 }
-function Command({ open, setOpen }) {
-  const { go } = useNav(),
-    { trainings, allNotes, collections, remoteCollections } = useData();
-  const [query, setQuery] = useState(''),
-    [active, setActive] = useState(0);
-  const input = useRef(null);
-  const entries = [
-    ...trainings.map((t) => ({
-      title: t.title,
-      to: '/trainings/' + t.id,
-      tag: kindName[t.kind],
-      text: [t.summary, t.body, t.author, t.category].join(' '),
-      icon: Clapperboard,
-    })),
-    ...catalogEntries(collections, remoteCollections, trainings).map((c) => ({
-      title: c.title,
-      to: c.href,
-      tag: '合集',
-      text: [c.author, c.category, c.summary, c.contents].join(' '),
-      icon: Layers,
-    })),
-    ...allNotes.map((n) => ({
-      title: n.title,
-      to: '/notes/' + n.id,
-      tag: '复盘',
-      text: [n.author, n.body, noteCategoryLabel(n)].join(' '),
-      icon: BookOpen,
-    })),
-    ...dests.map((n) => ({ title: n.name, to: n.to, tag: '页面', icon: n.icon })),
-    { title: '想和写', to: '/notes/new', tag: '操作', icon: WriteNoteIcon },
-    { title: '训练合集', to: '/collections', tag: '页面', icon: Layers },
-    { title: '新建合集', to: '/collections/new', tag: '操作', icon: Layers },
-    { title: '新建', to: '/trainings/new', tag: '操作', icon: Clapperboard },
-    { title: '我的发布', to: '/account/published', tag: '页面', icon: Layers },
-  ];
-  const normalized = query.trim().toLowerCase();
-  const matches = entries.filter((e) => matchText(normalized, e.title, e.tag, e.text));
-  useEffect(() => {
-    if (open) document.getElementById('cmd-' + active)?.scrollIntoView({ block: 'nearest' });
-  }, [open, active, query]);
-  function visit(index) {
-    if (matches[index]) {
-      setOpen(false);
-      go(matches[index].to);
-    }
-  }
-  return (
-    <Modal
-      open={open}
-      onOpenChange={setOpen}
-      title="搜索工作区"
-      className="search-modal"
-      onOpenAutoFocus={(e) => {
-        e.preventDefault();
-        input.current?.focus();
-      }}
-    >
-      <div className="command-input">
-        <Search size={20} />
-        <input
-          ref={input}
-          aria-label="搜索训练、复盘或页面"
-          placeholder="搜索内容、合集或作者…"
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setActive(0);
-          }}
-          role="combobox"
-          aria-controls="command-list"
-          aria-expanded="true"
-          aria-autocomplete="list"
-          aria-activedescendant={matches.length ? 'cmd-' + active : undefined}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
-            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-              e.preventDefault();
-              setActive((a) =>
-                Math.max(0, Math.min(matches.length - 1, a + (e.key === 'ArrowDown' ? 1 : -1))),
-              );
-            }
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              visit(active);
-            }
-          }}
-        />
-      </div>
-      <div id="command-list" role="listbox" aria-label="搜索结果" className="command-results">
-        {matches.map((r, i) => (
-          <button
-            id={'cmd-' + i}
-            key={r.to}
-            type="button"
-            role="option"
-            aria-selected={active === i}
-            className={active === i ? 'highlight' : ''}
-            onFocus={() => setActive(i)}
-            onClick={() => visit(i)}
-          >
-            <r.icon size={17} />
-            <span>{r.title}</span>
-            <small>{r.tag}</small>
-          </button>
-        ))}
-        {!matches.length && (
-          <p className="command-empty">没有找到「{query}」。试试训练名称或队内页面。</p>
-        )}
-      </div>
-      <div className="command-foot">
-        <span>↑ ↓ 选择</span>
-        <span>
-          <CornerDownLeft size={13} /> 打开
-        </span>
-        <span>Esc 关闭</span>
-      </div>
-    </Modal>
-  );
-}
+
 export function Shell({ children }) {
   const { pathname } = useNav();
 
+  const [previous, setPrevious] = useState([]);
   const [collapsed, setCollapsed] = usePreference('collapsed', false);
   const [mobile, setMobile] = useState(false),
     [search, setSearch] = useState(false);
@@ -297,7 +177,7 @@ export function Shell({ children }) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setMobile(false);
-        setSearch((v) => !v);
+        setSearch(true);
       }
     }
     window.addEventListener('keydown', shortcut);
@@ -360,7 +240,7 @@ export function Shell({ children }) {
             <div className="top-actions">
               <button className="search-button" aria-label="搜索工作区" onClick={() => setSearch(true)}>
                 <Search size={16} />
-                <span>搜索</span>
+                <span>Jarvis</span>
                 <kbd>⌘ K</kbd>
               </button>
             </div>
@@ -416,7 +296,7 @@ export function Shell({ children }) {
           </NavLink>
         ))}
       </nav>
-      <Command key={search ? 'open' : 'closed'} open={search} setOpen={setSearch} />
+      {search && <Jarvis key={pathname} close={()=>setSearch(false)} previous={previous} rememberResults={setPrevious}/>}
       <Status />
     </Tooltip.Provider>
   );

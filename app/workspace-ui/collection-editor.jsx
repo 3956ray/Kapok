@@ -45,7 +45,7 @@ export function CollectionEditor({ collection: entry }) {
     try {
       returned = sessionStorage.getItem(pickKey);
     } catch {}
-    const requested = [incoming !== saved?.originItem && incoming, returned, params.get('added')].filter(
+    const requested = [incoming !== saved?.originItem && incoming, returned, params.get('added'), ...(!collection ? params.getAll('pick').slice(0,30) : [])].filter(
       (id) => reflectionEntry(id) || videoEntry(id) || (id && trainings.some((t) => t.id === id && !t.isDraft)),
     );
     return {

@@ -137,7 +137,7 @@ export function prepareSave(draft, existing, association, today) {
   return operation;
 }
 
-export async function saveNote(ctx, op) {
+export async function saveNote(ctx, op, onReceipt) {
   const path = op.id ? 'reflections/' + encodeURIComponent(op.id) : 'reflections';
   let saved;
   try { saved = await ctx.write(path, op.id ? 'PATCH' : 'POST', op.body, op.key); }
@@ -146,6 +146,7 @@ export async function saveNote(ctx, op) {
     throw error;
   }
   if (op.scope !== 'team') return saved;
+  onReceipt?.(saved);
   // The server creates/edits privately first. On retry, its receipt returns the current row.
   // A different edit must never inherit this operation's grant.
   const expectedVersion = (op.body.expectedVersion || 0) + 1;
@@ -159,5 +160,6 @@ export async function saveNote(ctx, op) {
   const shared = saved.scope === 'team' ? saved : await ctx.write(detail + '/grants', 'PUT',
     { scope: 'team', ...expected(saved) }, op.key + '-share');
   if (!op.publish || shared.published) return shared;
+  onReceipt?.(shared);
   return ctx.write(detail + '/publication', 'PUT', { published: true, ...expected(shared) }, op.key + '-publish');
 }

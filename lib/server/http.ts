@@ -24,7 +24,7 @@ export async function dispatchApi(request: Request, path: string[], principal: P
     const putBytes = method === 'PUT' && (/^workspace\/note-images\/[^/]+\/(?:content|thumbnail)$/.test(route) || /^(?:material-assets\/[^/]+|uploads\/[^/]+|learning\/posts\/[^/]+\/images\/[^/]+)\/content$/.test(route));
     const topicWrite = (method === 'POST' && route === 'workspace/topics') ||
       (method === 'PATCH' && path.length === 3 && path[0] === 'workspace' && path[1] === 'topics');
-    const maxBody = topicWrite ? maxTopicCoverJsonBytes : method === 'PATCH' && route === 'me/profile' ? maxAvatarJsonBytes : method === 'POST' && route === 'uploads' ? 80000 : /^learning\/posts(?:\/[^/]+)?$/.test(route) ? learningJsonBytes : 40000;
+    const maxBody = method === 'POST' && route === 'jarvis/transcribe' ? 4000040 : topicWrite ? maxTopicCoverJsonBytes : method === 'PATCH' && route === 'me/profile' ? maxAvatarJsonBytes : method === 'POST' && route === 'uploads' ? 80000 : /^learning\/posts(?:\/[^/]+)?$/.test(route) ? learningJsonBytes : 40000;
     if (!['GET', 'HEAD'].includes(method)) {
       if (request.headers.get('Origin') !== new URL(request.url).origin) throw new DomainError('FORBIDDEN', '请从本站提交操作。', 403);
       if (request.headers.get('X-Kapok-Actor') !== actor) throw new DomainError('ACCOUNT_CHANGED', '登录账号已变化，请重新加载页面后再提交。', 409);
@@ -85,7 +85,9 @@ export async function dispatchApi(request: Request, path: string[], principal: P
     const initial = pageRead || legacyGrowth ? await service.getBootstrap(principal) : null;
     if (initial && initial.me.user?.status !== 'active') throw new DomainError('FORBIDDEN', '当前账号暂不可用。', 403);
     let data: unknown;
-    if (method === 'GET' && route === 'bootstrap') data = await service.getBootstrap(principal);
+    if (method === 'POST' && path[0] === 'jarvis' && path.length === 2)
+      data = await service.jarvis(principal,path[1],await body());
+    else if (method === 'GET' && route === 'bootstrap') data = await service.getBootstrap(principal);
     else if (method === 'GET' && (route === 'media/bilibili-link' || route === 'media/bilibili-duration')) {
       await service.activeMember(principal);
       const url = new URL(request.url).searchParams.get('url') ?? '';

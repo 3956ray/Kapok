@@ -1,0 +1,15 @@
+{
+  "name": "kapok-jarvis",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test *.test.mjs",
+    "build": "WRANGLER_LOG_PATH=.wrangler/logs ../node_modules/.bin/wrangler deploy --config wrangler.jsonc --dry-run --outdir .wrangler/check"
+  },
+  "dependencies": {
+    "@ai-sdk/provider": "^4.0.22",
+    "agents": "0.38.1",
+    "ai": "^7.0.0",
+    "zod": "^4.0.0"
+  }
+}

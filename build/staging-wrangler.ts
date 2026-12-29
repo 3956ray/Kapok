@@ -5,6 +5,7 @@ import batch from "../lib/import/initial-batch.json" with { type: "json" };
 const deployPath = process.env.KAPOK_DEPLOY_CONFIG_PATH;
 const deploy = deployPath ? JSON.parse(readFileSync(deployPath, "utf8")) as {
   worker: string;
+  jarvisWorker?: string;
   accountId: string;
   host: string;
   databaseName: string;
@@ -34,6 +35,7 @@ const host = deploy?.host ?? "kapok.test";
 export const stagingWorkerConfig = {
   name: deploy?.worker ?? "kapok-local",
   main: "./build/staging-worker.ts",
+  ...(deploy?.jarvisWorker ? { services: [{ binding: "JARVIS", service: deploy.jarvisWorker }] } : {}),
   ...(deploy ? { account_id: deploy.accountId } : {}),
   compatibility_date: "2026-05-22",
   compatibility_flags: ["nodejs_compat"],

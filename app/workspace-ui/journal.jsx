@@ -5,7 +5,7 @@ import { IllustratedNote, NotePictureEditor } from './note-pictures';
 import { notePhotos } from './note-layout.js';
 import { persistPrivateLayout, readPrivateLayout, savedParts, saveIllustratedNote, cancelDetachedNoteImages, discardLocalDraftFiles } from './note-image-store.js';
 import { TextLinks } from '../components/learning-text';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bookmark,
@@ -393,6 +393,8 @@ export function Growth() {
 }
 function editorDraftKey(note, params) {
   if (note) return 'edit:' + note.id;
+  const jarvis=params.get('jarvis');
+  if (jarvis && /^[a-f0-9-]{36}$/.test(jarvis)) return 'new:jarvis:'+jarvis;
   for (const [param, prefix] of [['bookmark', 'saved:'], ['collection', 'collection:'], ['video', 'video:']])
     if (params.has(param)) return 'new:' + prefix + params.get(param);
   if (params.has('sourceKind')) return 'new:' + params.get('sourceKind') + ':' + params.get('sourceId');
@@ -594,6 +596,7 @@ function Writer({ n, seed, sourceUnavailable = false }) {
               {saving ? progress || '正在保存…' : draft.operation ? '确认保存结果' : '保存复盘'}
             </button>
           </div>
+          {draft.warning && <p role="status">{draft.warning}</p>}
           {sourceUnavailable && <p role="status">原来源已不可用，你仍可保存本机草稿。</p>}
           {error && (
             <p className="form-error" role="alert">
@@ -627,8 +630,14 @@ export function NoteSharing({note}) {
 export function NoteDetail({ n, backControl, collectionNav }) {
   const title = n.title || '训练复盘';
   useTitle(title);
-  const { db, trainings, deleteNote, ctx, refreshShares, notify } = useData(),
+  const { db, trainings, deleteNote, ctx, refreshShares, notify, reader: readerRef } = useData(),
     t = trainings.find((t) => t.id === n.training);
+  useLayoutEffect(()=>{
+    const own = n.ownerId === 'me';
+    readerRef.current=()=>({title,tag:'复盘',own,to:'/notes/'+n.id,
+      ref:!own && {kind:'reflection',id:n.id},edit:own && '/notes/'+n.id+'/edit'});
+    return ()=>{readerRef.current=null;};
+  },[readerRef,n,title]);
   const href = n.link?.href.replace(/^\/learn\/posts\//, '/trainings/').replace(/^\/learn\/collections\//, '/collections/');
   return (
     <div className="page-width prose-page">

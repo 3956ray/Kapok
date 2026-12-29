@@ -338,6 +338,19 @@ export function TrainingReader({ t,reload,backControl,collectionNav,videoPath,co
   const nativeDuration = local && nativeSrc === local ? playerDuration : 0;
   const measure = useReferenceMedia(mediaKey, t.source, nativeDuration || t.duration, reloadNative);
   const capture = nativeDuration > 0 ? readTime : null;
+  const {reader: readerRef} = useData();
+  useLayoutEffect(()=>{
+    const selected=t.selectedVideo;
+    readerRef.current=()=>({
+      title:selected?.title||t.title, tag:selected?'视频':label,
+      ref:selected?{kind:'video',id:selected.id}:{kind:t.sourceKind,id:t.id},
+      parent:t.kind==='training'?t.id:null,
+      to:'/trainings/'+t.id+(selected?'?video='+encodeURIComponent(selected.id):''),
+      edit:t.canEdit&&'/trainings/'+t.id+'/edit',
+      at:capture?.() ?? null,
+    });
+    return ()=>{readerRef.current=null;};
+  },[readerRef,t,label,capture]);
   const youtube = t.source?.platform === 'YouTube';
   const showPlayer = started || (youtube && measure.attempt > 0);
   const cover = t.photos?.[0]?.url || t.platformCover || '';
