@@ -157,9 +157,18 @@ test('Jarvis resolves follow-ups by explicit position and never picks an ambiguo
   assert.equal(parseRequest('取消收藏这篇复盘').action,'remove');
   assert.equal(parseRequest('帮我直接发：今天练了接盘').action,'publish');
   assert.equal(parseRequest('帮我直接发：今天练了接盘，还是先不要发').action,'draft');
-  assert.deepEqual(parseRequest('把第二个视频加入收藏'),{action:'bookmark',index:1});
-  assert.deepEqual(parseRequest('把第一个和第二个整理成合集'),{action:'collect',indices:[0,1]});
+  assert.deepEqual(parseRequest('把第二个视频加入收藏'),{action:'bookmark',index:1,subject:'视频'});
+  assert.deepEqual(parseRequest('把第一个和第二个整理成合集'),{action:'collect',indices:[0,1],subjects:[undefined,undefined]});
   assert.deepEqual(parseRequest('联网查一下飞盘规则'),{action:'web',query:'飞盘规则'});
+  for(const text of ['联网查一下队里消息，算了不要联网','联网搜一下A，还是只看队内','联网搜一下这段，不要发出去','联网查个东西，先别查了']) {
+    assert.equal(parseRequest(text).action,'withhold',text);
+  }
+  assert.equal(parseRequest('联网会不会泄漏隐私').action,'search');
+  const videos=[null,resultEntry({kind:'learning_post',genre:'video',title:'片子',id:'p'})];
+  const notes=[null,resultEntry({kind:'reflection',title:'笔记',id:'r'})];
+  assert.equal(resolveTarget(parseRequest('收藏第二个视频'),null,notes,[]),undefined);
+  assert.equal(resolveTarget(parseRequest('收藏第二个视频'),null,videos,[]),videos[1]);
+  assert.equal(resolveTarget(parseRequest('收藏第二条笔记'),null,videos,[]),undefined);
   assert.equal(parseRequest('不要收藏这个视频').action,'search');
   assert.equal(parseRequest('写复盘：直接发布到队内动态：内容').action,'draft');
   assert.equal(parseRequest('直接发布到队内动态：耐心倒盘').action,'publish');

@@ -145,7 +145,8 @@ try {
   await snap(a,'desktop-private');
   await open(m);
   assert.deepEqual(await query(m,unique),[]);
-  await dialog(m).getByText(/未找到可核对/).waitFor();
+  await dialog(m).getByText(/发送问题，继续智能检索/).waitFor();
+  assert.equal(await dialog(m).locator('.jarvis-row').count(),0);
   await snap(m,'mobile-private-absent');
   await query(m,'合成分页背景');
   await dialog(m).locator('#cmd-1').waitFor();

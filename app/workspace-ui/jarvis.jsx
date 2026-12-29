@@ -5,7 +5,7 @@ import { day, useData } from './store';
 import { Modal } from './ui';
 import { prepareSave, saveNote } from './growth.js';
 import { Voice } from './jarvis-voice';
-import { catalog, recentLabels, requiresReview, ensureBookmark, freshBookmarks, keywords, localMatches, parseRequest, pendingPublication, resolveTarget, resultEntry, suggestNote } from './jarvis-model.js';
+import { catalog, recentLabels, requiresReview, ensureBookmark, freshBookmarks, keywords, localMatches, matchesSubject, withholdWeb, parseRequest, pendingPublication, resolveTarget, resultEntry, suggestNote } from './jarvis-model.js';
 
 const pages = [
   ['训练室','/trainings'],['成长记录','/growth'],['队内动态','/activity'],['队伍成员','/members'],
@@ -82,7 +82,6 @@ export function Jarvis({close,previous,rememberResults}) {
     return ()=>{clearTimeout(timer);controller.abort();};
   },[mode,request.action,value,recent,canRead,readTeam]);
   function change(next) {
-    if(remote?.rows?.length && request.action==='search' && mode==='team') remember();
     pending.current=null;selectedByKey.current=false;
     setValue(next);setExtended(null);setSelection([]);setActive(0);setError('');setRemoval(null);setSources([]);
   }
@@ -101,7 +100,8 @@ export function Jarvis({close,previous,rememberResults}) {
   }
   function remember(rows=results) {
     // Remember locators, never the previous result text or snippets.
-    rememberResults(rows.map(({to,ref,at,own,edit})=>({to,ref,at,own,edit})));
+    rememberResults(rows.map(({to,ref,at,own,edit,genre,tag})=>({to,ref,at,own,edit,
+      genre:genre||(tag==='视频'?'video':tag==='图文'?'article':undefined)})));
   }
   function choose(row,action,signal) {
     if(!row) {setError('没有可确定的目标，请先选中一条内容。');return;}
@@ -167,7 +167,7 @@ export function Jarvis({close,previous,rememberResults}) {
   }
   function collect() {
     const rows=request.all?previous:request.indices.map(i=>previous[i]);
-    if(!rows.length || rows.some(r=>!r||!linkFor(r))) {setError('请先查找视频、图文或复盘，再指定刚才的序号。');return;}
+    if(!rows.length || rows.some((r,i)=>!matchesSubject(r,request.all?request.subject:request.subjects[i])||!linkFor(r))) {setError('请先查找视频、图文或复盘，再指定刚才的序号。');return;}
     const ids=[...new Set(rows.map(linkFor))];
     if(ids.length>30) {setError('一次最多选择 30 项。');return;}
     visit('/collections/new?'+new URLSearchParams([...ids.map(id=>['pick',id]),['batch',crypto.randomUUID()]]));
@@ -214,10 +214,12 @@ export function Jarvis({close,previous,rememberResults}) {
   async function submit(signal) {
     const text=value.trim();
     if(!text && mode!=='team') return;
+    if((mode==='team' && request.action==='withhold') || (mode==='web' && withholdWeb(text))) {
+      setError('未发送联网请求。请只输入希望公开搜索的关键词。');return;
+    }
     if(mode==='web'||mode==='team'&&request.action==='web') {
       const query=mode==='web'?text:request.query;
       if(query.length>200){setError('联网搜索请缩短到 200 字以内。');return;}
-      if(mode!=='web')switchMode('web',query);
       const res=await ctx.ask('web',{input:query},signal);
       if(signal.aborted) return;
       setSources(res.sources);
@@ -311,7 +313,7 @@ export function Jarvis({close,previous,rememberResults}) {
         onClick={()=>setDraft({...suggestNote(value),training:capture?.parent||''})}>保留原文</button>
         {writing&&<button className="btn" disabled={busy} onClick={()=>perform(()=>saveDraft({...suggestNote(value.trim()),training:capture?.parent||''},true))}>原文发到队内动态</button>}
         <button className="btn primary" disabled={busy||!value.trim()} onClick={submitAction}>整理成复盘</button></div>}
-      {mode==='web' && sources.map(item=><a className="jarvis-link" key={item.url} href={item.url} target="_blank" rel="noreferrer">
+      {sources.map(item=><a className="jarvis-link" key={item.url} href={item.url} target="_blank" rel="noreferrer">
         <strong>{item.title} <ArrowUpRight size={14}/></strong><small>{new URL(item.url).hostname}</small>{item.excerpt}</a>)}
       {mode==='team' && <>
         {direct && <div className="jarvis-actions">
@@ -339,6 +341,9 @@ export function Jarvis({close,previous,rememberResults}) {
             {!command && value && linkFor(row) && <button type="button" disabled={busy} aria-pressed={selection.includes(linkFor(row))} aria-label={'选入合集 '+row.title} onClick={()=>select(row)}>
               {selection.includes(linkFor(row))?<Check size={16}/>:<BookOpen size={16}/>}</button>}
           </div>)}
+          {!results.length && !busy && !request.clip && !remote?.failed && !remote?.general &&
+            request.action==='search' && remote && !list && !remote.exact &&
+            <p className="command-empty">发送问题，继续智能检索。</p>}
           {!results.length && !busy && !request.clip && !remote?.failed && !remote?.general &&
             (command || (request.action==='search' && remote && (list||remote.exact))) &&
             <p className="command-empty">{list?'没有找到符合条件的'+recentLabels[list.kind]+'。':'没有找到可核对的队内内容。可以换个关键词，或选择联网。'}</p>}
