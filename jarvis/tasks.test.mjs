@@ -34,6 +34,12 @@ test('rejects ungrounded keywords, non-speech and bad draft titles',async()=>{
     const draft=await runTask('draft',input,{generate:()=>({title,category:'战术判断',body:input})});
     assert.equal(draft.title,'今天练习破联防');
   }
+  const original='嗯换防沟通更好了,下次要提醒队友。';
+  const rewritten=await runTask('draft',original,{generate:()=>({
+    title:'下场比赛',category:'团队配合',body:'下次比赛，我会提醒队友 3 次。'
+  })});
+  assert.equal(rewritten.body,original);
+  assert.equal(rewritten.title,'换防沟通更好了');
   const terms=keywords=>runTask('keywords',input,{generate:()=>({keywords})});
   await assert.rejects(terms(['长传']));
   assert.deepEqual(await terms(['破联防','长传','破联防']),{keywords:['破联防']});
