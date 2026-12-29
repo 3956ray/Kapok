@@ -34,6 +34,12 @@ test('rejects ungrounded keywords, non-speech and bad draft titles',async()=>{
     const draft=await runTask('draft',input,{generate:()=>({title,category:'战术判断',body:input})});
     assert.equal(draft.title,'今天练习破联防');
   }
+  for (const clause of ['这场比赛我们在防守的时候没有及时沟通','很长的口述'.repeat(20)]) {
+    const result=await runTask('draft',clause+',下次要提醒队友。',{generate:()=>({
+      title:'Why',body:clause,category:'团队配合'
+    })});
+    assert.equal(result.title,clause.length<=30 ? clause : '团队配合复盘');
+  }
   const original='嗯换防沟通更好了,下次要提醒队友。';
   const rewritten=await runTask('draft',original,{generate:()=>({
     title:'下场比赛',category:'团队配合',body:'下次比赛，我会提醒队友 3 次。'

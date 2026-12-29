@@ -42,8 +42,10 @@ export async function runTask(task, input, services) {
       const unsupported = text => facts(text).some(token => !original.has(token));
       if (unsupported(data.body)) data.body=input.trim();
       if (unsupported(data.title) || !/[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(data.title) ||
-          (/\p{Script=Han}/u.test(input) && (!/\p{Script=Han}/u.test(data.title) || Array.from(data.title).length>16)))
-        data.title=Array.from(input.trim().replace(/^[嗯呃]+\s*/,'').split(/[,，。？！!?\n]/)[0]||'复盘').slice(0,16).join('');
+          (/\p{Script=Han}/u.test(input) && (!/\p{Script=Han}/u.test(data.title) || Array.from(data.title).length>16))) {
+        const first=input.trim().replace(/^[嗯呃]+\s*/,'').split(/[,，。？！!?\n]/)[0].trim();
+        data.title=first.length>=2 && first.length<=30 ? first : data.category+'复盘';
+      }
       return data;
     }
     const literal=data.keywords.filter(term=>/[\p{L}\p{N}]/u.test(term) && input.toLowerCase().includes(term.toLowerCase()));
