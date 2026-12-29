@@ -62,4 +62,4 @@ node --test tests/integration/jarvis.test.mjs tests/integration/reflections.test
 - 联网默认调用 [Parallel MCP](https://parallel.ai/mcp) 的只读 `web_search`，仅发送用户提交的公开检索词。免密钥模式有上限，超限回到站内搜索或稍后重试。可通过私有服务的 `PARALLEL_API_KEY` 提高额度，若配置了 `TAVILY_API_KEY` 则仅使用 Tavily。请求失败不切换提供商。密钥不要写进清单。日志不记录正文、音频或上游响应。
 - 主站通过 [Cloudflare Rate Limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) 按账号对外部请求合并限流，每个边缘机房约每分钟 20 次。此限制不影响站内检索，不是全局费用上限。
 - 主应用受限部署清单可设置 `jarvisWorker` 为已部署的独立 Worker 名称。重新构建后核实 `JARVIS` 服务绑定。分别实测模型结构化输出、语音、外搜、未授权、超时、撤权、同键重试，再按 Pstack KPK-V08 / J06 判定。合成用例不能代替真实模型、正式站与实机网络的验收。
-- 解除 `jarvisWorker` 并重新构建主应用即可停用智能服务。回退整个入口使用上一个已验主应用版本。无新增迁移。已由成员明确发布的记录沿用现有撤回和分享规则。
+- 解除 `jarvisWorker` 并重新构建主应用即可停用智能服务。回退整个入口使用上一个已验主应用版本。保留已应用的 0032 和账号对话，旧版不使用新表。已由成员明确发布的记录沿用现有撤回和分享规则。
