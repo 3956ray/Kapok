@@ -6,7 +6,8 @@ import { Modal } from './ui';
 import { prepareSave, saveNote } from './growth.js';
 import { withholdWeb } from '../../lib/jarvis-web.js';
 import { Voice } from './jarvis-voice';
-import { catalog, recentLabels, requiresReview, ensureBookmark, freshBookmarks, keywords, localMatches, matchesSubject, parseRequest, pendingPublication, resolveTarget, resultEntry, suggestNote } from './jarvis-model.js';
+import { timeLabel } from './timepoints.js';
+import { catalog, recentLabels, requiresReview, ensureBookmark, followsTeamSearch, freshBookmarks, keywords, localMatches, matchesSubject, parseRequest, pendingPublication, removalMismatch, resolveTarget, resultEntry, suggestNote } from './jarvis-model.js';
 
 import { ChatTools, HistoryPanel, PublicSources, useConversations } from './jarvis-chat';
 import { previousGeneral, sameOrder } from './jarvis-history.js';
@@ -173,7 +174,10 @@ function Conversation({close,chat}) {
     if(action==='remove') {
       const expected=[...Object.values(db.saved),...Object.values(db.savedCollections)].find(s=>s.sourceKind===row.ref?.kind && s.sourceId===row.ref?.id);
       if(!expected) {setError('未找到这条收藏，请刷新后再试。');return;}
-      setRemoval({...row,expected:{id:expected.id,version:expected.version}});return;
+      const mismatch=removalMismatch(row,expected);
+      if(mismatch){setRemoval(null);setError(mismatch);return;}
+      const stamp=expected.timestampSec==null?'':' · '+timeLabel(expected.timestampSec);
+      setRemoval({...row,label:expected.title+stamp,expected:{id:expected.id,version:expected.version}});return;
     }
     if(action==='bookmark') {
       const work=async job=>{
@@ -235,7 +239,7 @@ function Conversation({close,chat}) {
     // Only reuse a request that has not finished. A preview may since have been withdrawn.
     const timeline=remote?.recent||recent;
     if(!timeline && searchTurn?.kind==='team' && searchTurn.terms?.length && !searchTurn.recent &&
-        /^(?:那|然后|刚才|为什么|还有呢|举例|继续|再讲|详细|具体|总结|分析|能否展开|怎么做)/.test(value.trim()) &&
+        followsTeamSearch(value) &&
         await answerQuestion(searchTurn.terms,signal))return;
     setExtended(null);setSelection([]);remember([]);
     if(timeline && timeline!==recent) {
@@ -499,7 +503,7 @@ function Conversation({close,chat}) {
         </div>}
         {!value && current?.ref && <button className="jarvis-current" onClick={()=>choose(current,'bookmark')} disabled={busy}>
           <Bookmark size={16}/>收藏当前{current.tag} · {current.title}</button>}
-        {removal && <div className="jarvis-actions"><span>取消收藏将移除私人备注。</span>
+        {removal && <div className="jarvis-actions"><span>取消收藏「{removal.label}」将移除私人备注。</span>
           <button className="btn" onClick={()=>setRemoval(null)}>保留</button>
           <button className="btn" disabled={busy} onClick={()=>perform(async()=>{notify(await ensureBookmark(ctx,removal,true));close();})}>确认取消收藏</button></div>}
 

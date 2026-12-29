@@ -92,13 +92,51 @@ try{
   assert.deepEqual(queriesSent.slice(sent).filter(k=>k!=='history'),['answer','search']);
   console.log('PASS no partial IME lookup and fresh retrieval on unavailable model');
   const [question,target]=queries.find(([,i])=>i===16);
-  await input.fill(question);
+  // The new topic starts with 那 and should use the same terms shown in preview.
+  await input.fill('那'+question);
   await input.press('Enter');
   const result=modal.locator('.chat-turn .jarvis-row > button:first-child').filter({hasText:docs[target][2]});
   await result.first().click();
   await p.waitForURL(u=>u.hash==='#'+targets[target]);
+  console.log('PASS correct video, comment and timestamp after switching topics');
+  // Bookmark the first of two moments in the same video. Only an explicit
+  // confirmation for the matching moment may remove this synthetic bookmark.
+  const patches=[];
+  p.on('request',r=>{
+    if(r.method()==='PATCH'&&r.url().includes('/api/v1/collections/'))patches.push(r.url());
+  });
+  const moments=async()=>{
+    await p.getByRole('button',{name:'搜索工作区'}).click();
+    await modal.getByRole('button',{name:'新对话',exact:true}).click();
+    await modal.locator('.chat-welcome').waitFor();
+    await input.fill('阿树反手假动作走步的片段在哪儿');
+    await input.press('Enter');
+    const rows=modal.locator('.chat-turn .jarvis-row');
+    await rows.nth(1).waitFor();
+    assert.ok((await rows.nth(0).textContent()).includes('14:07'));
+    assert.ok((await rows.nth(1).textContent()).includes('14:54'));
+  };
+  await p.goto(url+'/home');
+  await moments();
+  await input.fill('收藏第一个视频');
+  await input.press('Enter');
+  await modal.waitFor({state:'hidden'});
+  await moments();
+  await input.fill('取消收藏第二个视频');
+  await input.press('Enter');
+  await modal.getByRole('alert').filter({hasText:/14:07.*14:54.*保留/}).waitFor();
+  const confirm=modal.getByRole('button',{name:'确认取消收藏',exact:true});
+  assert.equal(await confirm.count(),0);
+  assert.equal(patches.length,0);
+  await input.fill('取消收藏第一个视频');
+  await input.press('Enter');
+  await confirm.waitFor();
+  assert.ok((await modal.locator('.jarvis-actions').textContent()).includes('14:07'));
+  await confirm.click();
+  await modal.waitFor({state:'hidden'});
+  assert.equal(patches.length,1);
   assert.deepEqual(failures,[]);
-  console.log('PASS correct video, comment and timestamp');
+  console.log('PASS no cross-timestamp deletion and explicit matching removal');
 }catch(e){
   await p.screenshot({path:dir+'/failure.png'}).catch(()=>{});
   throw e;

@@ -62,6 +62,13 @@ export function parseRequest(raw) {
   return recent?{action:'search',query:text,recent}:{action:'search',query:text};
 }
 
+// A prefix like “那” or “为什么” can also introduce an entirely new topic.
+export function followsTeamSearch(raw) {
+  const text=normalize(raw).replace(/[\s，,？?！!。]/g,'');
+  return /^(?:那|然后|刚才|再|请|能否|可以|帮我)*(?:然后|为什么|怎么做|还有|举例|举个例子|继续|接着说|展开|再讲|详细说|具体说|总结|分析|解释)(?:一下|一点|具体点|下|呢|吗|啊|吧)*$/.test(text)
+    || /^(?:刚才|上面|上一条|上一个)(?:的)?(?:那|这)?(?:条|个|段|些|篇)?(?:资料|内容|结果|视频|复盘|片段|训练|回答)/.test(text);
+}
+
 export function keywords(raw, now=new Date()) {
   const month=(offset,day=false)=>{
     const d=new Date(now.getFullYear(),now.getMonth()+(day?0:offset),day?now.getDate()+offset:1);
@@ -173,6 +180,12 @@ export function resolveTarget(intent, current, previous, results) {
   return exact.length===1?exact[0]:null;
 }
 
+export function removalMismatch(target,existing) {
+  if(target.at==null || existing.timestampSec===target.at)return '';
+  const where=existing.timestampSec==null?'整条内容':timeLabel(existing.timestampSec);
+  return '收藏的是'+where+'，与所选的 '+timeLabel(target.at)+' 不同。已保留原收藏和备注。';
+}
+
 export async function ensureBookmark(ctx, target, remove=false) {
   if(target?.own) return '自己的复盘已在成长记录中';
   if(!target?.ref) throw Error('请先选择可收藏的内容。');
@@ -187,6 +200,8 @@ export async function ensureBookmark(ctx, target, remove=false) {
     }
   }
   if(remove && existing) {
+    const mismatch=removalMismatch(target,existing);
+    if(mismatch)throw Error(mismatch);
     if (target.expected && (target.expected.id!==existing.id || target.expected.version!==existing.version))
       throw Error('收藏或私人备注已发生变化，请重新核对。');
     await ctx.write('collections/'+encodeURIComponent(existing.id),'PATCH',{action:'delete',expectedVersion:existing.version});

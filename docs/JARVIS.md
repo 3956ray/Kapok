@@ -39,6 +39,16 @@
 5. 回答队内问题时，服务端从 D1 选出最多六条摘录，只交给私有模型处理。返回前再次核对来源和成员，内容或权限变化即丢弃回答。联网服务不接收摘录。GPT 不得发起写请求或自行联网。
 6. 独立服务仅绑定 Workers AI。没有登录凭证、D1、R2、业务写工具或可执行外部内容的接口。外部链接仅接受无凭据的 HTTPS URL。新增任务要在客户端入口、HTTP 校验、服务任务分发和拒绝用例中同时登记。不要增加任意工具名透传。
 
+## 口语检索的范围
+
+在「问一问」里先精确查找。单组中文问题没有命中时，`search` 和 `answer` 可通过 `discover: true` 补查相关来源。明确指定账号号码、日期数字、多条件或操作对象时仍按原条件查询。输入法选词期间不发预览请求。输入完整句末标点后等 40 毫秒，普通输入等 300 毫秒，近期清单等 100 毫秒。
+
+- `lib/server/jarvis-discovery.ts` 最多取 24 个关键词，结合相邻汉字、战术近义词、标题和来源类型排序。在同一条 SQL 内读取当前可见的普通条目、讨论和章节。全局精确查询没有结果时才计算近似匹配，最多保留 12 条。标有「相关」的条目供核对。仅时间词不足以命中，缺少队内语境时至少需要两个匹配词。
+- 仅标题命中不会给出视频时刻。定位到留言或章节须命中该段正文，返回的链接保留具体视频、时间和留言。没有分析视频画面或推算回合起点。
+- 已提交的问题直接请求回答，避免先串行等待一次预览搜索。最靠前的可用摘录只有一个有效匹配词时只显示来源。模型不可用或限流时重新查阅可见资料。关联结果不能代替按名称收藏、取消收藏、编辑或打开时的精确查找。
+- 取消视频片段收藏时在确认前和提交前核对秒数。时刻不符则保留原收藏和备注。只有明确的追问才复用上轮检索条件。
+- 近似查询在精确查询落空后对可见资料计算匹配分数。资料量比样本大时，需复核 D1 读取、排序和长尾延迟。合成题测量的是检索结果顺序，不衡量 GPT 回答或真实队员命中率。
+
 ## 本地验证
 
 先按 README 与 HANDOFF 安装主应用依赖并构建。独立服务另有锁文件。
@@ -51,6 +61,21 @@ node --test tests/integration/jarvis.test.mjs tests/integration/reflections.test
 ```
 
 浏览器复验使用 HANDOFF 的本机 fixture 与 8790 构建服务。`tests/helpers/verify-jarvis.mjs` 在随机回环端口创建合成角色代理，要求新证据目录和未连接外部智能服务的环境。通过 `PLAYWRIGHT_PATH` 指定已安装的 Playwright 包，按需设置 `CHROME_PATH` 或 `JARVIS_BROWSER=webkit`。运行 `node tests/helpers/verify-jarvis.mjs <新目录绝对路径>`。核对证据目录下的 result.json、桌面及移动视口截图。此过程会在隔离的本地库留下合成复盘。
+
+### 口语检索回归
+
+`node --test --test-concurrency=1 tests/integration/jarvis*.test.mjs` 会分别用 24 条和 16 条合成资料对照精确检索与口语检索，并合库复查。以完整目标路径计算名次，两组前三目标分别为 36/40 和 18/20。另测无关问题、切换话题、撤权、隐藏、失效讨论和模型返回后来源变化。题库与程序一起维护，不能当作持续独立盲测。
+
+浏览器使用无外部绑定的本机构建。先执行 `node tests/helpers/seed-jarvis-retrieval.mjs retrieval-1`，已有同名目录时改用新编号。按 HANDOFF 在 127.0.0.1:8790 启动应用，把 `--persist-to` 指向 `.sites-runtime/retrieval-1/state`。分别运行以下命令，输出目录须不存在。
+
+```sh
+JARVIS_BROWSER=webkit node tests/helpers/verify-jarvis-retrieval.mjs retrieval-1 <移动证据目录>
+JARVIS_BROWSER=chromium node tests/helpers/verify-jarvis-retrieval.mjs retrieval-1 <桌面证据目录>
+```
+
+记录 30 次已加载标题输入到本地结果显示后下一帧的 P95，以及 40 次整句填入到回环搜索完成并读取预览行的 P95。两项均不包含公网、语音或模型推理。浏览器另核对实际点击的目标地址、智能服务不可用时的请求序列，以及同一视频两个时刻的收藏和取消。此测试会在隔离库中写入合成对话和测试收藏。
+
+### 已授权的智能服务
 
 另外可用 `node tests/helpers/seed-jarvis-ask.mjs` 创建全新的本地合成账号、训练视频、学习资料和带时刻的留言。在隔离构建中只给 JARVIS 配置经过授权的远程服务绑定，保留本地 DB 和 BUCKET，在 8790 启动服务，指定 `--persist-to .sites-runtime/ask/state`。用相同浏览器环境变量执行 `node tests/helpers/verify-jarvis-ask.mjs <新目录> --synthetic`。脚本会提交合成问题给智能服务和公开搜索，回读收藏，验证三种发布路径及队友读回。本机无绑定时继续使用原来的 verify-jarvis 脚本测降级。
 

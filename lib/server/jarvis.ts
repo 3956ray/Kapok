@@ -1,6 +1,6 @@
 import type { Principal } from '../contracts/index';
 import { history } from './jarvis-history.ts';
-import { discovery,relatedQuery } from './jarvis-discovery.ts';
+import { discovery,discoveryQuery } from './jarvis-discovery.ts';
 import { withholdWeb } from '../jarvis-web.js';
 import { DomainError } from './domain.ts';
 import { accessMembershipFence } from './identity.ts';
@@ -122,12 +122,11 @@ export function createJarvis({db, activeMember}: Pick<LearningDependencies,'db'|
         ORDER BY (at IS NOT NULL) DESC, title,id,video,at,comment LIMIT 30`)
         .bind(before.membership.teamId,...guard.values,...values,...(i?values:[]))));
       const read=async()=>{
-        const direct=(await exact()).flatMap(r=>r.results);
-        if(direct.length||!plan)return direct;
-        const related=await db.batch<Match>(groups.map(group=>
-          db.prepare(scope+entries+group+')'+relatedQuery)
-            .bind(before.membership.teamId,...guard.values,plan.tokens,plan.hint)));
-        return related.flatMap(r=>r.results).sort((a,b)=>Number(b.relevance)-Number(a.relevance)).slice(0,12);
+        if(!plan)return (await exact()).flatMap(r=>r.results);
+        const stmt=db.prepare(scope+discoveryQuery(groups,filter,evidence))
+          .bind(before.membership.teamId,...guard.values,...values,...values,plan.tokens,plan.hint,plan.minHits);
+        const [result]=await db.batch<Match>([stmt]);
+        return result.results;
       };
       const rows=await read();
       if (task==='search') result=rows;

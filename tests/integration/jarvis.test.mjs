@@ -209,6 +209,9 @@ test('Jarvis resolves follow-ups by explicit position and never picks an ambiguo
   assert.equal(writes[0][2].timestampSec,125);
   await assert.rejects(ensureBookmark(ctx,{...row,at:832}),/2:05.*未另存 13:52/);
   assert.equal(writes.length,1);
+  const second=resolveTarget(parseRequest('取消收藏第二个视频'),null,[row,{...row,at:832}],[]);
+  await assert.rejects(ensureBookmark(ctx,{...second,expected:{id:'bookmark',version:3}},true),/2:05.*13:52.*保留/);
+  await assert.rejects(ensureBookmark(ctx,{...row,at:0},true),/保留/);
   await assert.rejects(ensureBookmark(ctx,{...row,expected:{id:'bookmark',version:2}},true),/变化/);
   assert.equal(writes.length,1);
   await ensureBookmark(ctx,row,true);
