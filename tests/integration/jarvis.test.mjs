@@ -116,7 +116,7 @@ test('Jarvis handles dates across years, absolute dates, names, team numbers and
 });
 
 test('corrections never grant direct publish and context references do not invent a clip',()=>{
-  for (const text of ['先不要发','给我预览','等等','算了','别发布了','改成草稿','先给我看看','取消发布','先不发','仅自己可见','需要审核','可以吗？'])
+  for (const text of ['今天练了三次换防，先留着，等我确认再发','先不要发','给我预览','等等','算了','别发布了','改成草稿','先给我看看','取消发布','先不发','仅自己可见','需要审核','可以吗？'])
     assert.equal(parseRequest('直接发布到队内动态：这次传得很好，'+text).action,'draft',text);
   const video={tag:'视频',ref:{kind:'video',id:'v'},parent:'t',at:null};
   assert.equal(resolveTarget(parseRequest('收藏刚才那一段'),video,[],[]),null);

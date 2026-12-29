@@ -74,9 +74,21 @@ try {
   const a=await person('author',1280,900),m=await person('member',390,844);
   // A unique pair makes the ordinal and duplicate-write checks repeatable on the same local fixture.
   const pair='传接练习'+run;
+  await open(m,'直接发布到队内动态：今天练了三次换防，先留着，等我确认再发');
+  assert.equal(await button(m,'发布到队内动态').count(),0);
+  await box(m).press('Enter');
+  await m.getByLabel('复盘原文').waitFor();
+  await snap(m,'mobile-correction');
+  await m.keyboard.press('Escape');
+  await open(m,'直接发布到队内动态：仅测试回车预览。');
+  await box(m).press('Enter');
+  await dialog(m).getByLabel('标题').waitFor();
+  await snap(m,'mobile-enter-preview');
+  assert.ok(!events.some(e=>e.path==='/api/v1/reflections'));
+  await m.keyboard.press('Escape');
   for(const suffix of ['甲','乙']){
     await open(m,'直接发布到队内动态：'+pair+suffix+'。保持耐心。');
-    await box(m).press('Enter');
+    await button(dialog(m),'发布到队内动态').click();
     await m.getByRole('heading',{name:pair+suffix,exact:true}).waitFor();
   }
   const preflight=events.length;

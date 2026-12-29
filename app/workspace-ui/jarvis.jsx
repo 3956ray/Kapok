@@ -116,6 +116,14 @@ export function Jarvis({close,previous,rememberResults}) {
     const resume='/notes/new?jarvis='+id+(training?'&training='+encodeURIComponent(training):'')+(videoId?'&video='+encodeURIComponent(videoId):'');
     const fields={...note,training,scope:direct?'team':'private',publish:direct,resume};
     const op=direct?prepareSave(fields,null,{trainingId:training||null,videoId,sourceRef:null},day()):null;
+    if(op) {
+      const pending=Object.values(db.drafts).find(d=>d.resume && d.operation?.publish &&
+        !d.operation.id && d.operation.body?.text===op.body.text);
+      if(pending) {
+        notify('这篇复盘还有待核对的发布结果，请先确认。');
+        visit(pending.resume);return;
+      }
+    }
     setDb(old=>({...old,drafts:{...old.drafts,[key]:{...fields,operation:op}}}),true);
     if(!op) {visit(resume);return;}
     return (async()=>{
@@ -162,7 +170,11 @@ export function Jarvis({close,previous,rememberResults}) {
     }
     if(request.action==='web') {switchMode('web',request.query);return;}
     if(request.action==='draft') {switchMode('draft',request.body);return;}
-    if(request.action==='publish') return saveDraft(suggestNote(request.body),true);
+    // The generic submit path can never publish, including dictation, Enter and IME.
+    if(request.action==='publish') {
+      setDraft({...suggestNote(request.body),training:capture?.parent||''});
+      return;
+    }
     if(request.action==='search') {
       if(results[active])choose(results[active],'open');
       else if(text)setError('可等候队内结果，或点「智能检索」提取关键词。');
@@ -185,6 +197,7 @@ export function Jarvis({close,previous,rememberResults}) {
     setSelection(prev=>prev.includes(ref)?prev.filter(v=>v!==ref):[...prev,ref]);
   }
   const command=actions[request.action];
+  const direct=mode==='team' && request.action==='publish';
   return <Modal open onOpenChange={visible=>{if(!visible&&!busy)close();}} title="Jarvis" className="search-modal jarvis"
     onOpenAutoFocus={event=>{event.preventDefault();input.current?.focus();}}>
     {!draft && <div className="jarvis-modes" role="group" aria-label="选择范围">
@@ -221,7 +234,7 @@ export function Jarvis({close,previous,rememberResults}) {
               }
             }}/>}
         {mode!=='web'&&<Voice key={mode} ctx={ctx} disabled={busy} onStart={captureNow} onError={setError} onText={t=>change((input.current?.value??value)+t)}/>}
-        <button className="jarvis-send" type="submit" aria-label={mode==='draft'?'整理成复盘':mode==='web'?'搜索公开资料':'执行指令'} disabled={busy||!value.trim()}><ArrowUp size={18}/></button>
+        <button className="jarvis-send" type="submit" aria-label={mode==='draft'?'整理成复盘':mode==='web'?'搜索公开资料':direct?'预览复盘':'执行指令'} disabled={busy||!value.trim()}><ArrowUp size={18}/></button>
       </form>
       {mode==='draft' && <div className="jarvis-actions"><button className="btn" disabled={busy||!value.trim()}
         onClick={()=>setDraft({...suggestNote(value),training:capture?.parent||''})}>保留原文</button>
@@ -229,7 +242,11 @@ export function Jarvis({close,previous,rememberResults}) {
       {mode==='web' && sources.map(item=><a className="jarvis-link" key={item.url} href={item.url} target="_blank" rel="noreferrer">
         <strong>{item.title} <ArrowUpRight size={14}/></strong><small>{new URL(item.url).hostname}</small>{item.excerpt}</a>)}
       {mode==='team' && <>
-        {request.action==='publish' && <p className="jarvis-help">发送后将以原文发布到队内动态，全队可读。</p>}
+        {direct && <div className="jarvis-actions">
+          <span>回车预览。直接发布后全队可读。</span>
+          <button className="btn primary" type="button" disabled={busy}
+            onClick={()=>perform(()=>saveDraft(suggestNote(request.body),true))}>发布到队内动态</button>
+        </div>}
         {!value && current?.ref && <button className="jarvis-current" onClick={()=>choose(current,'bookmark')} disabled={busy}>
           <Bookmark size={16}/>收藏当前{current.tag} · {current.title}</button>}
         {removal && <div className="jarvis-actions"><span>取消收藏将移除私人备注。</span>

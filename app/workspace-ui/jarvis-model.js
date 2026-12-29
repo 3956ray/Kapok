@@ -11,7 +11,7 @@ export function parseRequest(raw) {
   const post = text.match(/^直接发布到队内动态[：:]\s*([\s\S]+)$/);
   if (post) {
     // A correction anywhere in the utterance cancels immediate distribution.
-    const review=/别|不发|不要|不用|不想|暂缓|不公开|不分享|先看|先给我|看看|审核|检查|草稿|预览|私人|私密|自己可见|算了|等一下|等等|取消|改成|撤回|再说|[?？]/.test(post[1]);
+    const review=/别|不发|不要|不用|不想|暂缓|再发|等我|确认|留着|先留|稍后|看完|先审|不公开|不分享|先看|先给我|看看|审核|检查|草稿|预览|私人|私密|自己可见|算了|等一下|等等|取消|改成|撤回|再说|[?？]/.test(post[1]);
     return {action:review?'draft':'publish',body:post[1]};
   }
   const draft = text.match(/^(?:写|新建|记|整理|编辑)(?:一篇|一个|一下|下)?(?:复盘|思路|笔记)[，,：:\s]+([\s\S]+)$/);
