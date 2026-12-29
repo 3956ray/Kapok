@@ -131,14 +131,14 @@ export function localMatches(entries, query, terms) {
     .sort((a,b)=>rank(a)-rank(b)||(b.date||'').localeCompare(a.date||'')).slice(0,30);
 }
 
-export function resultEntry({id,kind,title,video,at,comment,excerpt,genre,caption,publishedAt}) {
+export function resultEntry({id,kind,title,video,at,comment,excerpt,genre,caption,publishedAt,relevance}) {
   const params = new URLSearchParams();
   if(video) params.set('video',video);
   if(at!=null) params.set('t',String(at));
   if(comment) params.set('comment',comment);
   const base=kind==='topic_collection'?'/collections/':kind==='reflection'?'/notes/':kind==='announcement'?'/announcements/':'/trainings/';
   return {title:title||'无标题',genre:genre||kind,to:base+encodeURIComponent(id)+(params.size?'?'+params:''),
-    tag:(comment?'讨论':recentLabels[genre]||labels[kind])+(at!=null?' · '+timeLabel(at):''), excerpt:genre?[publishedAt?.slice(0,10),caption!==title&&caption].filter(Boolean).join(' · '):excerpt,
+    tag:(relevance?'相关 · ':'')+(comment?'讨论':recentLabels[genre]||labels[kind])+(at!=null?' · '+timeLabel(at):''), excerpt:genre?[publishedAt?.slice(0,10),caption!==title&&caption].filter(Boolean).join(' · '):excerpt,
     ref:kind!=='announcement' && source(kind,video||id),at};
 }
 

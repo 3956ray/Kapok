@@ -1,5 +1,6 @@
 import type { Principal } from '../contracts/index';
 import { history } from './jarvis-history.ts';
+import { discovery,relatedQuery } from './jarvis-discovery.ts';
 import { withholdWeb } from '../jarvis-web.js';
 import { DomainError } from './domain.ts';
 import { accessMembershipFence } from './identity.ts';
@@ -113,25 +114,38 @@ export function createJarvis({db, activeMember}: Pick<LearningDependencies,'db'|
       // A matching title alone is not evidence for every timestamp in the video.
       const evidence = terms.flat().map(()=> "instr(lower(coalesce(body,'')),?)>0").join(' OR ');
       const values = terms.flat().map(s=>s.toLowerCase());
-      const read = () => db.batch<{title:string;excerpt:string|null;at:number|null}>(groups.map((group,i)=>db.prepare(scope + entries + group + `)
+      type Match={title:string;excerpt:string|null;at:number|null;relevance?:number;hits?:number};
+      const plan='discover' in payload && payload.discover===true?discovery(terms):undefined;
+      const exact = () => db.batch<Match>(groups.map((group,i)=>db.prepare(scope + entries + group + `)
         SELECT kind,id,title,substr(body,1,125) AS excerpt,video,at,comment FROM entries
         WHERE ${filter} ${i?'AND ('+evidence+')':''}
         ORDER BY (at IS NOT NULL) DESC, title,id,video,at,comment LIMIT 30`)
         .bind(before.membership.teamId,...guard.values,...values,...(i?values:[]))));
-      const rows=(await read()).flatMap(r=>r.results);
+      const read=async()=>{
+        const direct=(await exact()).flatMap(r=>r.results);
+        if(direct.length||!plan)return direct;
+        const related=await db.batch<Match>(groups.map(group=>
+          db.prepare(scope+entries+group+')'+relatedQuery)
+            .bind(before.membership.teamId,...guard.values,plan.tokens,plan.hint)));
+        return related.flatMap(r=>r.results).sort((a,b)=>Number(b.relevance)-Number(a.relevance)).slice(0,12);
+      };
+      const rows=await read();
       if (task==='search') result=rows;
       else {
         const {input}=payload as {input:string};
         if (typeof input!=='string'||!input.trim()||input.length>500) throw invalid();
         // Use only server-selected, currently readable extracts. Never send draft or bookmark text.
-        const evidence=rows.filter(row=>row.excerpt).sort((a,b)=>Number(b.at!=null)-Number(a.at!=null)).slice(0,6);
-        if (!evidence.length) result={rows,answer:''};
+        const excerpts=rows.filter(row=>row.excerpt);
+        if(!rows[0]?.relevance)excerpts.sort((a,b)=>Number(b.at!=null)-Number(a.at!=null));
+        const evidence=excerpts.slice(0,6);
+        // One partial clue can suggest a source, but is too weak for an automatic summary.
+        if (!evidence.length || evidence[0].hits===1) result={rows,answer:''};
         else {
           const prompt=JSON.stringify({question:input,documents:evidence.map(({title,excerpt,at},i)=>
             ({n:i+1,title:String(title).slice(0,100),excerpt,seconds:at}))});
           const summary=await external('answer',prompt);
           // A grant, note or comment may have changed while GPT was working.
-          if (JSON.stringify(rows)!==JSON.stringify((await read()).flatMap(r=>r.results)))
+          if (JSON.stringify(rows)!==JSON.stringify(await read()))
             throw new DomainError('FORBIDDEN','资料或权限已变化，请重新查询。',403);
           result={rows:evidence,answer:summary && typeof summary==='object' && 'answer' in summary &&
             typeof summary.answer==='string' ? summary.answer : ''};

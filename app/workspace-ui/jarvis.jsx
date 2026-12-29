@@ -32,6 +32,7 @@ function Conversation({close,chat}) {
   const {go,pathname}=useNav();
   const [mode,setMode]=useState('team');
   const [value,setValue]=useState('');
+  const [ime,setIme]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [extended,setExtended]=useState(null);
@@ -71,7 +72,7 @@ function Conversation({close,chat}) {
     // Restore only the last list, never replay a model, write or external search.
     const {id,order,recent,terms}=searchTurn;
     const restore=recent?ctx.ask('recent',recent,job.signal)
-      :terms?.length?ctx.ask('search',{terms},job.signal):null;
+      :terms?.length?ctx.ask('search',{terms,discover:true},job.signal):null;
     if(restore) restore.then(raw=>{
       if(job.signal.aborted)return;
       const all=raw.map(resultEntry);
@@ -117,25 +118,25 @@ function Conversation({close,chat}) {
     if (pending.current?.value===value && !pending.current.signal.aborted) return pending.current.promise;
     const promise=recent
       ? ctx.ask('recent',recent,signal).then(rows=>({value,rows:rows.map(resultEntry),recent}))
-      : Promise.all([ctx.ask('search',{terms:words},signal),freshBookmarks(ctx,{saved,savedCollections},query,words,signal)])
+      : Promise.all([ctx.ask('search',{terms:words,discover:request.action==='search'},signal),freshBookmarks(ctx,{saved,savedCollections},query,words,signal)])
         .then(([rows,bookmarks])=>({value,rows:[...rows.map(resultEntry),...bookmarks]}));
     pending.current={value,signal,promise};
     const release=()=>{if(pending.current?.promise===promise) pending.current=null;};
     promise.then(release,release);
     return promise;
-  },[ctx,query,recent,saved,savedCollections,value,words]);
+  },[ctx,query,recent,request.action,saved,savedCollections,value,words]);
   const canRead=!!recent || !!words.length && words.length<=6 && words.flat().every(s=>s.length<=64);
   useEffect(()=>{
-    if(!value.trim()||mode!=='team'||!canRead||!['search','open','bookmark','edit','remove'].includes(request.action)) return;
+    if(ime||!value.trim()||mode!=='team'||!canRead||!['search','open','bookmark','edit','remove'].includes(request.action)) return;
     const controller=new AbortController();
     const timer=setTimeout(()=>{
       if(running.current) return;
       readTeam(controller.signal).then(next=>{
         if(!controller.signal.aborted) setExtended(old=>old?.value===value && old.exact?old:next);
       }).catch(()=>{if(!controller.signal.aborted) setExtended(old=>old?.value===value && old.exact?old:{value,failed:true});});
-    },recent?100:300);
+    },recent?100:/[?？。！!]$/.test(value.trim())?40:300);
     return ()=>{clearTimeout(timer);controller.abort();};
-  },[mode,request.action,value,recent,canRead,readTeam]);
+  },[ime,mode,request.action,value,recent,canRead,readTeam]);
   function change(next) {
     pending.current=null;selectedByKey.current=false;
     setValue(next);setExtended(null);setSelection([]);setActive(0);setError('');setRemoval(null);
@@ -148,7 +149,7 @@ function Conversation({close,chat}) {
     switchMode(next,text);
   }
   function switchMode(next,text='') {
-    change(text);setMode(next);
+    change(text);setIme(false);setMode(next);
     requestAnimationFrame(()=>input.current?.focus());
   }
   function visit(to) { close(); go(to); }
@@ -219,7 +220,11 @@ function Conversation({close,chat}) {
   }
   const question=/怎么|如何|为什么|总结|分析|讲了什么|说了什么|哪些要点/.test(value);
   async function answerQuestion(terms,signal) {
-    const response=await ctx.ask('answer',{terms,input:value.trim()},signal);
+    const response=await ctx.ask('answer',{terms,input:value.trim(),discover:true},signal).catch(async error=>{
+      if(error.code!=='SERVICE_UNAVAILABLE')throw error;
+      // The first results may have been withdrawn while the model was unavailable.
+      return {rows:await ctx.ask('search',{terms,discover:true},signal)};
+    });
     if(signal.aborted)return true;
     if(!response.rows.length)return false;
     show(response.rows.map(resultEntry),{answer:response.answer,terms});
@@ -238,13 +243,17 @@ function Conversation({close,chat}) {
       if(!signal.aborted)show(rows.map(resultEntry),{recent:timeline});
       return;
     }
-    const data=canRead?await readTeam(signal):null;
+    // The answer endpoint already retrieves the sources. Avoid waiting for a separate
+    // search before asking, and use fresh private bookmark results only as a fallback.
+    const asking=question && !recent && value.length<=500 && canRead;
+    if(asking && await answerQuestion(words,signal))return;
+    if(signal.aborted)return;
+    const data=asking?{rows:await freshBookmarks(ctx,{saved,savedCollections},query,words,signal)}:
+      canRead?await readTeam(signal):null;
     if(signal.aborted)return;
     if(recent) return show(data.rows,{recent});
     const local=localMatches(entries,query,words);
     const found=Array.from(new Map([...local,...(data?.rows||[])].map(row=>[row.to,row])).values());
-    if (question && value.length<=500 && found.length && canRead &&
-        await answerQuestion(words,signal))return;
     if(found.length) return show(found);
     if(!signal.aborted)await lookup(signal);
   }
@@ -504,8 +513,9 @@ function Conversation({close,chat}) {
             <textarea key={mode} ref={input} rows={mode==='draft'?4:1} aria-label={mode==='web'?'公开搜索词':mode==='draft'?'复盘原文':'搜索训练、复盘或页面'}
               maxLength={mode==='web'?200:5000} placeholder={mode==='web'?'输入公开搜索词':mode==='draft'?'说说训练中的发现…':empty?'问 Jarvis，或输入要找的内容…':'接着问 Jarvis…'}
               value={value} disabled={busy} onChange={e=>change(e.target.value)}
+              onCompositionStart={()=>setIme(true)} onCompositionEnd={()=>setIme(false)}
               onKeyDown={e=>{
-                if(e.nativeEvent.isComposing||e.keyCode===229)return;
+                if(ime||e.nativeEvent.isComposing||e.keyCode===229)return;
                 if(e.key==='Enter'&&!e.shiftKey&&mode!=='draft'){e.preventDefault();if(value.trim())submitAction();}
                 if(mode==='team'&&results.length&&!value.includes('\n')&&(e.key==='ArrowDown'||e.key==='ArrowUp')){
                   e.preventDefault();selectedByKey.current=true;
