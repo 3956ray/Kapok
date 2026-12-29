@@ -80,7 +80,7 @@ try {
   await m.getByLabel('复盘原文').waitFor();
   await snap(m,'mobile-correction');
   await m.keyboard.press('Escape');
-  await open(m,'直接发布到队内动态：仅测试回车预览。');
+  await open(m,'直接发布到队内动态：今天练习接盘。');
   await box(m).press('Enter');
   await dialog(m).getByLabel('标题').waitFor();
   await snap(m,'mobile-enter-preview');
