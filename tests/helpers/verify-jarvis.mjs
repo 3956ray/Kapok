@@ -80,6 +80,12 @@ try {
   await m.getByLabel('复盘原文').waitFor();
   await snap(m,'mobile-correction');
   await m.keyboard.press('Escape');
+  await open(m,'直接发布到队内动态：今天练习接盘，先不往队里发');
+  assert.equal(await button(m,'发布到队内动态').count(),0);
+  await box(m).press('Enter');
+  await m.getByLabel('复盘原文').waitFor();
+  await snap(m,'mobile-no-publish');
+  await m.keyboard.press('Escape');
   await open(m,'直接发布到队内动态：今天练习接盘。');
   await box(m).press('Enter');
   await dialog(m).getByLabel('标题').waitFor();
