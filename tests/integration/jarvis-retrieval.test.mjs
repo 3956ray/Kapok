@@ -110,6 +110,29 @@ test('Jarvis approximate matching is opt-in, source-bound, and never invents a t
   await assert.rejects(ask(q),{code:'FORBIDDEN'});
 });
 
+test('The short zone offense question retrieves offensive material only and retains the original source',async t=>{
+  const {service,db,dispose}=await createSharingFixture();
+  t.after(dispose);
+  const targets=await seedRetrieval(service,[
+    ['training','区域进攻','后场先横传，吸引三人杯整体移动。'],
+    ['training','区域防守','练习移动和封堵。'],
+    ['clip','区域进攻','注意观察两侧。']
+  ]);
+  const input='我们之前是怎么破联防的？';
+  const terms=keywords(parseRequest(input).query);
+  assert.deepEqual(await service.jarvis(member,'search',{terms}),[]);
+  let docs;
+  const assistant=createService({db,jarvisLimit:{async limit(){return {success:true};}},
+    jarvis:{async fetch(_url,init){
+      docs=JSON.parse(JSON.parse(init.body).input).documents;
+      return Response.json({answer:'先横传 [1]'});
+    }}});
+  const reply=await assistant.jarvis(member,'answer',{terms,input,discover:true});
+  assert.deepEqual(reply.rows.map(r=>resultEntry(r).to),[targets[0]]);
+  assert.deepEqual(docs.map(d=>d.title),['区域进攻']);
+  assert.equal(reply.answer,'先横传 [1]');
+});
+
 test('Jarvis uses one retrieval per preview, answer and final grant recheck across 1000 synthetic trainings',async t=>{
   const {db,dispose}=await createSharingFixture();
   t.after(dispose);

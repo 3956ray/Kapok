@@ -1,7 +1,8 @@
 // Secondary retrieval only. Never use approximate matches to resolve a write target.
 // Keep numbers, dates and explicit multi-filter requests on the strict path.
+const zoneOffense=['破联防','破区域防守','区域进攻','破区域','破杯','zone offense','zone attack'];
 const synonyms=[
-  ['区域防守','联防','防区','zone'],['破联防','区域进攻','破区域','破杯','zone offense'],
+  ['区域防守','联防','防区','zone'],zoneOffense,
   ['三人杯','杯子','三人包夹'],['弱侧','弱边'],['强侧','强边'],['端区','得分区'],
   ['回传','安全盘','回盘'],['控盘手','持盘手','handler'],['持盘人','拿盘','持盘手'],
   ['长传','长盘','深区','huck'],['回切','折返','折回'],['切入','短切','内切'],
@@ -20,7 +21,13 @@ const common=new Set((
 const uninformative=/[的呢了啊吗么哪谁啥我你咱它他她与和也都在请帮想找去给说这那有是要着很被能不该才再就还呀]/;
 
 export function discovery(terms:string[][]) {
-  if(terms.length!==1 || terms[0].length!==1)return;
+  if(terms.length!==1)return;
+  // Short tactical queries arrive as an already-expanded exact group. Use the
+  // whole concept, never the overlapping “联防”/“区域防守” pairs on their own.
+  if(terms[0].every(word=>zoneOffense.includes(word))){
+    return {minHits:1,tokens:JSON.stringify(zoneOffense.map(word=>[word,4])),hint:'',specific:true};
+  }
+  if(terms[0].length!==1)return;
   const text=terms[0][0].normalize('NFKC').toLowerCase();
   if(text.length<4 || text.length>100 || /\d|号|https?:|收藏|私[密人]|草稿/.test(text))return;
   const termsByWeight=new Map<string,number>();

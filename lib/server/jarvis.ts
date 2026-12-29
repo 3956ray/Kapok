@@ -138,7 +138,7 @@ export function createJarvis({db, activeMember}: Pick<LearningDependencies,'db'|
         if(!rows[0]?.relevance)excerpts.sort((a,b)=>Number(b.at!=null)-Number(a.at!=null));
         const evidence=excerpts.slice(0,6);
         // One partial clue can suggest a source, but is too weak for an automatic summary.
-        if (!evidence.length || evidence[0].hits===1) result={rows,answer:''};
+        if (!evidence.length || (evidence[0].hits===1 && !plan?.specific)) result={rows,answer:''};
         else {
           const prompt=JSON.stringify({question:input,documents:evidence.map(({title,excerpt,at},i)=>
             ({n:i+1,title:String(title).slice(0,100),excerpt,seconds:at}))});
