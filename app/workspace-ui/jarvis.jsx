@@ -5,7 +5,7 @@ import { day, useData } from './store';
 import { Modal } from './ui';
 import { prepareSave, saveNote } from './growth.js';
 import { Voice } from './jarvis-voice';
-import { catalog, ensureBookmark, keywords, localMatches, parseRequest, resolveTarget, resultEntry, suggestNote } from './jarvis-model.js';
+import { catalog, ensureBookmark, freshBookmarks, keywords, localMatches, parseRequest, pendingPublication, resolveTarget, resultEntry, suggestNote } from './jarvis-model.js';
 
 const pages = [
   ['训练室','/trainings'],['成长记录','/growth'],['队内动态','/activity'],['队伍成员','/members'],
@@ -35,6 +35,7 @@ export function Jarvis({close,previous,rememberResults}) {
   const input=useRef(null);
   const running=useRef(null);
   const entries=useMemo(()=>catalog(db,pages),[db]);
+  const {saved,savedCollections}=db;
   const current=capture || entries.find(e=>e.to===pathname);
   const request=useMemo(()=>parseRequest(value),[value]);
   const query=request.query ?? '';
@@ -59,12 +60,15 @@ export function Jarvis({close,previous,rememberResults}) {
       !['search','open','bookmark','edit','remove'].includes(request.action)) return;
     const controller=new AbortController();
     const timer=setTimeout(()=>{
-      ctx.ask('search',{terms:words},controller.signal).then(rows=>{
-        if(!controller.signal.aborted) setExtended(old=>old?.value===value && old.terms?old:{value,rows:rows.map(resultEntry)});
+      Promise.all([
+        ctx.ask('search',{terms:words},controller.signal),
+        freshBookmarks(ctx,{saved,savedCollections},query,words,controller.signal),
+      ]).then(([rows,bookmarks])=>{
+        if(!controller.signal.aborted) setExtended(old=>old?.value===value && old.terms?old:{value,rows:[...rows.map(resultEntry),...bookmarks]});
       }).catch(()=>{if(!controller.signal.aborted) setExtended(old=>old?.value===value && old.terms?old:{value,failed:true});});
     },300);
     return ()=>{clearTimeout(timer);controller.abort();};
-  },[ctx,words,value,mode,request.action]);
+  },[ctx,words,value,mode,request.action,saved,savedCollections,query]);
   function change(next) {
     setValue(next);setExtended(null);setSelection([]);setActive(0);setError('');setRemoval(null);setSources([]);
   }
@@ -105,8 +109,10 @@ export function Jarvis({close,previous,rememberResults}) {
   async function lookup(signal) {
     const {keywords:terms}=await ctx.ask('keywords',{input:value},signal);
     const groups=terms.flatMap(term=>keywords(term)).slice(0,6);
-    const rows=await ctx.ask('search',{terms:groups},signal);
-    if(!signal.aborted) {setExtended({value,terms:groups,rows:rows.map(resultEntry)});setActive(0);setSelection([]);}
+    const [rows,bookmarks]=await Promise.all([
+      ctx.ask('search',{terms:groups},signal),freshBookmarks(ctx,db,query,groups,signal)
+    ]);
+    if(!signal.aborted) {setExtended({value,terms:groups,rows:[...rows.map(resultEntry),...bookmarks]});setActive(0);setSelection([]);}
   }
   function saveDraft(note, direct=false) {
     const id=crypto.randomUUID();
@@ -117,8 +123,7 @@ export function Jarvis({close,previous,rememberResults}) {
     const fields={...note,training,scope:direct?'team':'private',publish:direct,resume};
     const op=direct?prepareSave(fields,null,{trainingId:training||null,videoId,sourceRef:null},day()):null;
     if(op) {
-      const pending=Object.values(db.drafts).find(d=>d.resume && d.operation?.publish &&
-        !d.operation.id && d.operation.body?.text===op.body.text);
+      const pending=pendingPublication(db.drafts,op);
       if(pending) {
         notify('这篇复盘还有待核对的发布结果，请先确认。');
         visit(pending.resume);return;
@@ -265,7 +270,7 @@ export function Jarvis({close,previous,rememberResults}) {
           </div>)}
           {!results.length && !request.clip && (command||request.action==='search') && <p className="command-empty">未找到可核对的内容。试试盘名、关键词或视频标题。</p>}
         </div>
-        {selection.length>0 && <button className="btn primary" onClick={()=>visit('/collections/new?'+new URLSearchParams(selection.map(id=>['pick',id])))}>整理为合集 · {selection.length}</button>}
+        {selection.length>0 && <button className="btn primary" onClick={()=>visit('/collections/new?'+new URLSearchParams([...selection.map(id=>['pick',id]),['batch',crypto.randomUUID()]]))}>整理为合集 · {selection.length}</button>}
         {request.clip && !results.length && <p className="jarvis-help">当前无法核实播放时刻，请选带时间点的讨论或章节。</p>}
         {remote?.failed && <p className="jarvis-help">深度检索暂不可用，仅显示当前工作区。</p>}
         {value && request.action==='search' && <div className="jarvis-actions">

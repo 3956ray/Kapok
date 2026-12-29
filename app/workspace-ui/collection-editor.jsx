@@ -45,7 +45,9 @@ export function CollectionEditor({ collection: entry }) {
     try {
       returned = sessionStorage.getItem(pickKey);
     } catch {}
-    const requested = [incoming !== saved?.originItem && incoming, returned, params.get('added'), ...(!collection ? params.getAll('pick').slice(0,30) : [])].filter(
+    const batch = params.get('batch');
+    const picks = !collection && batch && batch !== saved?.jarvisBatch ? params.getAll('pick').slice(0,30) : [];
+    const requested = [incoming !== saved?.originItem && incoming, returned, params.get('added'), ...picks].filter(
       (id) => reflectionEntry(id) || videoEntry(id) || (id && trainings.some((t) => t.id === id && !t.isDraft)),
     );
     return {
@@ -53,6 +55,7 @@ export function CollectionEditor({ collection: entry }) {
       baseVersion: collection?.version || 0,
       draftId: initial.draftId || collection?.id || uid(),
       originItem: incoming,
+      jarvisBatch: batch || saved?.jarvisBatch,
       itemIds: [...new Set([...initial.itemIds, ...requested])],
     };
   });

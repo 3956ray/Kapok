@@ -24,7 +24,7 @@ const snap=async(p,label)=>{
     assert.ok(b.x>=-1&&b.y>=-1&&b.x+b.width<=p.viewportSize().width+1&&b.y+b.height<=p.viewportSize().height+1,'dialog outside viewport');
     assert.ok(await el.evaluate(n=>n.scrollWidth<=n.clientWidth+1),'horizontal overflow');
   }
-  await p.screenshot({path:join(dir,label+'.png')});
+  await p.screenshot({path:join(dir,label+'.png'),animations:'disabled'});
   events.push({step:label});
 };
 async function open(p,q=''){
@@ -179,6 +179,42 @@ try {
   assert.deepEqual(await selected.locator('strong').allTextContents(),records.map(r=>r.title));
   assert.ok(!events.some(e=>e.path==='/api/v1/workspace/topics'));
   await snap(a,'desktop-collection');
+  await button(a,'移除：'+records[0].title).click();
+  await selected.nth(1).waitFor({state:'detached'});
+  await a.reload();
+  await selected.first().waitFor();
+  assert.deepEqual(await selected.locator('strong').allTextContents(),[records[1].title]);
+  await snap(a,'desktop-collection-reloaded');
+  // Local fault injection: let D1 commit, drop the last HTTP response, then
+  // resubmit via Jarvis before resolving the original editor receipt.
+  const lost='回执核对'+run;
+  const sendAgain=async()=>{
+    await open(m,'直接发布到队内动态：'+lost+'。保持耐心。');
+    await button(dialog(m),'发布到队内动态').click();
+    await dialog(m).waitFor({state:'hidden'});
+    await button(m,'确认保存结果').waitFor();
+  };
+  const beforeFault=events.length;
+  let committed=false;
+  await m.route('**/api/v1/reflections/*/publication',async route=>{
+    assert.equal(new URL(route.request().url()).origin,new URL(m.url()).origin);
+    const response=await route.fetch({maxRedirects:0});
+    committed=response.status()===200;
+    await route.abort();
+  },{times:1});
+  await sendAgain();
+  assert.ok(committed);
+  const resume=m.url();
+  await m.reload();
+  await sendAgain();
+  assert.equal(m.url(),resume);
+  assert.equal(events.slice(beforeFault).filter(e=>e.path==='/api/v1/reflections').length,1);
+  await snap(m,'mobile-recover');
+  await button(m,'确认保存结果').click();
+  await m.waitForURL(url=>url.href!==resume);
+  await open(a);
+  assert.equal((await query(a,lost)).length,1);
+  await snap(a,'desktop-one-result');
   await person('outsider',390,844);
   assert.deepEqual(failures,[]);
   console.log('PASS J06 synthetic local',engine);

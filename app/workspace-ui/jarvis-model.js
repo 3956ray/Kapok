@@ -1,5 +1,6 @@
 import { catalogEntries } from './collection-model.js';
 import { timeLabel } from './timepoints.js';
+import { presentGrowth } from './growth.js';
 
 const normalize = s => String(s ?? '').normalize('NFKC').trim().toLowerCase();
 const source = (kind,id) => ({kind,id});
@@ -11,7 +12,7 @@ export function parseRequest(raw) {
   const post = text.match(/^直接发布到队内动态[：:]\s*([\s\S]+)$/);
   if (post) {
     // A correction anywhere in the utterance cancels immediate distribution.
-    const review=/别|不发|不要|不用|不想|暂缓|再发|等我|确认|留着|先留|稍后|看完|先审|不公开|不分享|先看|先给我|看看|审核|检查|草稿|预览|私人|私密|自己可见|算了|等一下|等等|取消|改成|撤回|再说|[?？]/.test(post[1]);
+    const review=/别|不发|不要|不用|不想|暂缓|停止|仅限|不要发|私下|只给我|本人可见|再发|等我|确认|留着|先留|稍后|看完|先审|不公开|不分享|先看|先给我|看看|审核|检查|草稿|预览|私人|私密|自己可见|算了|等一下|等等|取消|改成|撤回|再说|[?？]/.test(post[1]);
     return {action:review?'draft':'publish',body:post[1]};
   }
   const draft = text.match(/^(?:写|新建|记|整理|编辑)(?:一篇|一个|一下|下)?(?:复盘|思路|笔记)[，,：:\s]+([\s\S]+)$/);
@@ -50,6 +51,17 @@ export function keywords(raw, now=new Date()) {
     : w==='联防' ? [w,'区域防守','zone'] : w==='影片' ? ['视频','录像'] : w==='笔记' ? ['复盘','笔记'] : [w]);
 }
 
+export function pendingPublication(drafts,op) {
+  return Object.values(drafts).find(d=>{
+    const old=d.operation;
+    if(!d.resume || !old?.publish || old.id || !old.body || old.scope!==op.scope) return false;
+    // Titles, associations and visibility distinguish otherwise identical text.
+    // An unconfirmed operation stays recoverable across midnight.
+    return ['title','category','text','trainingId','videoId','sourceRef','photos'].every(field=>
+      JSON.stringify(old.body[field]??null)===JSON.stringify(op.body[field]??null));
+  });
+}
+
 export function catalog(db, pages) {
   const numbers=new Map(db.people.map(p=>[p.id,p.number+'号']));
   const entries=[
@@ -57,19 +69,29 @@ export function catalog(db, pages) {
     ...db.trainings.map(t=>({title:t.title,to:'/trainings/'+t.id,tag:labels[t.kind],date:t.date,
       text:[t.date,t.summary,t.body,t.author,t.category,numbers.get(t.ownerId)].join(' '),
       ref:!t.isDraft && source(t.sourceKind,t.id), edit:t.canEdit && '/trainings/'+t.id+'/edit'})),
-    ...db.allNotes.map(n=>({title:n.title||'未命名复盘',to:'/notes/'+n.id,tag:n.ownerId==='me'?'我的复盘':'队友复盘',date:n.created,
-      text:[n.author,n.body,n.category,n.created,numbers.get(n.ownerId)].join(' '),edit:n.ownerId==='me' && '/notes/'+n.id+'/edit', own:n.ownerId==='me',ref:n.ownerId!=='me' && source('reflection',n.id)})),
-    ...catalogEntries(db.collections,db.remoteCollections,db.trainings).map(c=>({
+    ...db.allNotes.filter(n=>n.ownerId==='me').map(n=>({title:n.title||'未命名复盘',to:'/notes/'+n.id,tag:'我的复盘',date:n.created,
+      text:[n.author,n.body,n.category,n.created,numbers.get(n.ownerId)].join(' '),edit:'/notes/'+n.id+'/edit', own:true})),
+    ...catalogEntries(db.collections.map(c=>({...c,items:c.items.filter(i=>i.kind!=='reflection')})),db.remoteCollections,db.trainings).map(c=>({
       title:c.title,to:c.href,tag:'合集',text:[c.author,c.category,c.summary,c.contents].join(' '),
       ref:db.collections.some(row=>row.id===c.key && row.published) && source('topic_collection',c.key),
       edit:db.collections.some(row=>row.id===c.key && row.ownerId==='me') && c.href+'/edit',
     })),
     ...db.people.map(p=>({title:p.name+' · '+p.number+' 号',to:'/members?person='+encodeURIComponent(p.id),tag:'队员',text:[p.position,p.number+'号'].join(' ')})),
     ...Object.values(db.drafts).filter(d=>d.resume&&(d.title||d.body)).map(d=>({title:d.title||'未命名草稿',to:d.resume,tag:'本机草稿',text:d.body})),
-    ...[...Object.values(db.saved),...Object.values(db.savedCollections)].filter(s=>!s.missing&&s.href)
-      .map(s=>({title:s.title,to:s.href,text:s.note,tag:'我的收藏',ref:source(s.sourceKind,s.sourceId)})),
   ];
   return entries.map(r=>({...r,haystack:normalize([r.title,r.tag,r.text].join(' '))}));
+}
+
+// A bookmark is a locator, not a continuing grant. Cached text may only
+// trigger a fresh lookup, never render a teammate's revoked title.
+export async function freshBookmarks(ctx,db,query,terms,signal) {
+  const items=data=>[...Object.values(data.saved),...Object.values(data.savedCollections)]
+    .filter(s=>!s.missing && s.href)
+    .map(s=>({title:s.title,to:s.href,tag:'我的收藏',ref:source(s.sourceKind,s.sourceId),
+      at:s.timestampSec,haystack:normalize([s.title,'我的收藏',s.note].join(' '))}));
+  if (!terms.length || !localMatches(items(db),query,terms).length) return [];
+  const collections=await ctx.read('collections',signal);
+  return localMatches(items(presentGrowth({collections,reflections:[]})),query,terms);
 }
 
 export function localMatches(entries, query, terms) {
@@ -114,6 +136,13 @@ export async function ensureBookmark(ctx, target, remove=false) {
   const {kind:sourceKind,id:sourceId}=target.ref;
   const rows=await ctx.read('collections');
   const existing=rows.find(r=>r.sourceKind===sourceKind && r.sourceId===sourceId);
+  if(!remove && existing) {
+    if(existing.source===null) throw Error('收藏的来源已不可用，请重新选择。');
+    if(sourceKind==='video' && target.at!=null && existing.timestampSec!==target.at) {
+      const where=existing.timestampSec==null?'整条视频':'该视频的 '+timeLabel(existing.timestampSec);
+      throw Error('已收藏'+where+'。每条视频只保留一个收藏，未另存 '+timeLabel(target.at)+'。原备注已保留。');
+    }
+  }
   if(remove && existing) {
     if (target.expected && (target.expected.id!==existing.id || target.expected.version!==existing.version))
       throw Error('收藏或私人备注已发生变化，请重新核对。');
