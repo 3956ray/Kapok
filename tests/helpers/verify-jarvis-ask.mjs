@@ -64,6 +64,13 @@ try{
   await list();
   assert.ok(!events.some(e=>e[1].includes('/jarvis/')&&!e[1].endsWith('/recent')));
   await screenshot(m,'recent');
+  // Simulate withdrawal between preview and Enter, then fetch unmodified data again.
+  await m.route('**/api/v1/jarvis/recent',route=>route.fulfill({json:{data:[]}}),{times:1});
+  await box(m).press('Enter');
+  await modal(m).getByText(/没有找到符合条件的视频/).waitFor();
+  assert.equal(await modal(m).locator('.jarvis-row').count(),0);
+  await box(m).press('Enter');
+  await modal(m).locator('#cmd-2').waitFor();
   const prior=events.length;
   await box(m).fill('收藏第二篇复盘');
   await box(m).press('Enter');

@@ -42,7 +42,9 @@ test('real mobile wording lists videos by publication, mixes both sources and fe
   const q='查询最近发的视频有哪些。';
   const request=parseRequest(q);
   assert.deepEqual(request.recent,{kind:'video',count:10,mine:false,filter:''});
-  for (const text of ['最近小伙伴上传了啥片子？','我们最近上传了哪些视频？','看下最新的录像','有哪些新视频','视频有哪些']) {
+  for (const text of ['最近小伙伴上传了啥片子？','我们最近上传了哪些视频？','看下最新的录像','有哪些新视频','视频有哪些',
+    '告诉我最近发的视频有哪些','请问，最近队伍发了哪些视频','请查最近发的视频都有些什么？',
+    '请问最近发了什么视频？','我想知道最近发的视频有哪些','可以帮我查一下最近都发了什么视频嘛']) {
     assert.deepEqual(parseRequest(text).recent,request.recent,text);
   }
   assert.equal(parseRequest('最近的长传视频').recent.filter,'长传');

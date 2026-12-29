@@ -67,6 +67,8 @@ export function Jarvis({close,previous,rememberResults}) {
       : Promise.all([ctx.ask('search',{terms:words},signal),freshBookmarks(ctx,{saved,savedCollections},query,words,signal)])
         .then(([rows,bookmarks])=>({value,rows:[...rows.map(resultEntry),...bookmarks]}));
     pending.current={value,signal,promise};
+    const release=()=>{if(pending.current?.promise===promise) pending.current=null;};
+    promise.then(release,release);
     return promise;
   },[ctx,query,recent,saved,savedCollections,value,words]);
   const canRead=!!recent || !!words.length && words.length<=6 && words.flat().every(s=>s.length<=64);
@@ -144,7 +146,7 @@ export function Jarvis({close,previous,rememberResults}) {
       if(hits.length) return show(hits.map(resultEntry),{terms});
     }
     if(plan.mode==='general' && plan.reply) return show([],{general:plan.reply});
-    show(results,{terms});
+    show([],{terms});
   }
   const question=/怎么|如何|为什么|总结|分析|讲了什么|说了什么|哪些要点/.test(value);
   async function answerQuestion(terms,signal) {
@@ -156,12 +158,21 @@ export function Jarvis({close,previous,rememberResults}) {
   }
   async function find(signal) {
     if(selectedByKey.current && results[active])return choose(results[active],'open');
-    const data=remote && !remote.failed ? remote : canRead?await readTeam(signal):null;
+    // Only reuse a request that has not finished. A preview may since have been withdrawn.
+    const timeline=remote?.recent||recent;
+    setExtended(null);setSelection([]);remember([]);
+    if(timeline && timeline!==recent) {
+      const rows=await ctx.ask('recent',timeline,signal);
+      if(!signal.aborted)show(rows.map(resultEntry),{recent:timeline});
+      return;
+    }
+    const data=canRead?await readTeam(signal):null;
     if(signal.aborted)return;
-    if(recent || data?.recent) return show(data.rows,{recent:recent||data.recent});
-    const found=Array.from(new Map([...results,...(data?.rows||[])].map(row=>[row.to,row])).values());
+    if(recent) return show(data.rows,{recent});
+    const local=localMatches(entries,query,words);
+    const found=Array.from(new Map([...local,...(data?.rows||[])].map(row=>[row.to,row])).values());
     if (question && value.length<=500 && found.length && canRead &&
-        await answerQuestion(data?.terms?.length?data.terms:words,signal))return;
+        await answerQuestion(words,signal))return;
     if(found.length) return show(found);
     await lookup(signal);
   }
@@ -267,7 +278,7 @@ export function Jarvis({close,previous,rememberResults}) {
   }
   const command=actions[request.action];
   const direct=mode==='team' && request.action==='publish';
-  const list=recent||remote?.recent;
+  const list=remote?.recent||recent;
   const writing=mode==='draft' && value.trim() && !requiresReview(value);
   return <Modal open onOpenChange={visible=>{if(!visible&&!busy)close();}} title="Jarvis" className="search-modal jarvis"
     onOpenAutoFocus={event=>{event.preventDefault();input.current?.focus();}}>
@@ -326,7 +337,7 @@ export function Jarvis({close,previous,rememberResults}) {
         {removal && <div className="jarvis-actions"><span>取消收藏将移除私人备注。</span>
           <button className="btn" onClick={()=>setRemoval(null)}>保留</button>
           <button className="btn" disabled={busy} onClick={()=>perform(async()=>{notify(await ensureBookmark(ctx,removal,true));close();})}>确认取消收藏</button></div>}
-        {list && value && !remote && !busy && <p role="status">正在查询最近的{recentLabels[list.kind]}…</p>}
+        {list && value && !remote && !busy && !error && <p role="status">正在查询最近的{recentLabels[list.kind]}…</p>}
         {list && results.length>0 && <p className="jarvis-help" role="status">最近的{recentLabels[list.kind]} · {results.length} 条，按{list.kind==='training'?'训练日期':'发布时间'}从新到旧</p>}
         {remote?.answer&&<p className="jarvis-help" role="status">据队内资料，{remote.answer}</p>}
         {remote?.general&&<p className="jarvis-help" role="status">GPT 通用回答 · {remote.general}</p>}

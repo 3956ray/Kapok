@@ -82,10 +82,17 @@ test('GPT may propose read or compose, never run a tool or invent team results',
   for(const mode of ['web','publish','bookmark','remove'])await assert.rejects(ask({...plan,mode}));
   await assert.rejects(ask({...plan,actor:'admin'}));
   const prompt=JSON.stringify({question:'怎么破联防',documents:[{n:1,excerpt:'耐心倒盘后向前传。'}]});
-  const read=quote=>runTask('answer',prompt,{generate:()=>({answer:'先耐心倒盘',quote})});
+  const read=quote=>runTask('answer',prompt,{generate:()=>({n:1,answer:'先耐心倒盘',quote})});
   assert.equal((await read('耐心倒盘')).answer,'先耐心倒盘 [1]');
   assert.equal((await read('冲刺')).answer,'');
   assert.equal((await read('')).answer,'');
+  const docs=JSON.stringify({documents:[{n:1,excerpt:'倒盘后直传。'},{n:2,excerpt:'耐心倒盘，注意弱侧。'}]});
+  const cite=(n,answer,quote='倒盘')=>runTask('answer',docs,{generate:()=>({n,quote,answer})});
+  assert.equal((await cite(2,'注意弱侧')).answer,'注意弱侧 [2]');
+  assert.equal((await cite(1,'注意弱侧','注意弱侧')).answer,'');
+  for(const msg of ['见 09:30','三分十五秒','已发布','已帮你加入收藏','见 https://example.com']) {
+    assert.equal((await cite(2,msg)).answer,'',msg);
+  }
 });
 
 test('installed AI SDK encodes a typed request for the binding and rejects malformed replies',async()=>{
