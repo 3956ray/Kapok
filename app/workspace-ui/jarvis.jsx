@@ -51,6 +51,7 @@ function Conversation({close,chat}) {
   const unsent=useRef({team:'',web:''});
   const running=useRef(null);
   const pending=useRef(null);
+  const previewTimer=useRef(null);
   const selectedByKey=useRef(false);
   const latest=chat.turns.at(-1);
   useEffect(()=>{
@@ -136,9 +137,11 @@ function Conversation({close,chat}) {
         if(!controller.signal.aborted) setExtended(old=>old?.value===value && old.exact?old:next);
       }).catch(()=>{if(!controller.signal.aborted) setExtended(old=>old?.value===value && old.exact?old:{value,failed:true});});
     },recent?100:/[?？。！!]$/.test(value.trim())?40:300);
+    previewTimer.current=timer;
     return ()=>{clearTimeout(timer);controller.abort();};
   },[ime,mode,request.action,value,recent,canRead,readTeam]);
   function change(next) {
+    clearTimeout(previewTimer.current);
     pending.current=null;selectedByKey.current=false;
     setValue(next);setExtended(null);setSelection([]);setActive(0);setError('');setRemoval(null);
   }
@@ -348,7 +351,11 @@ function Conversation({close,chat}) {
       setDraft({...suggestNote(request.body),training:capture?.parent||''});
       return;
     }
-    if(request.action==='search') {setSending(text);return find(signal);}
+    if(request.action==='search') {
+      // A fast reply can finish before React cleans up the pending preview effect.
+      clearTimeout(previewTimer.current);
+      setSending(text);return find(signal);
+    }
     if(request.clip && !resolveTarget(request,current,previous,[])) {
       setError('没有可核实的播放时刻，请从带时间点的讨论或章节选择。');return;
     }
