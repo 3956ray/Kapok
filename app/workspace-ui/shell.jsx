@@ -134,7 +134,6 @@ function NavBody({ narrow = false, mobile = false, onClose }) {
 export function Shell({ children }) {
   const { pathname } = useNav();
 
-  const [previous, setPrevious] = useState([]);
   const [collapsed, setCollapsed] = usePreference('collapsed', false);
   const [mobile, setMobile] = useState(false),
     [search, setSearch] = useState(false);
@@ -296,7 +295,7 @@ export function Shell({ children }) {
           </NavLink>
         ))}
       </nav>
-      {search && <Jarvis key={pathname} close={()=>setSearch(false)} previous={previous} rememberResults={setPrevious}/>}
+      {search && <Jarvis key={pathname} close={()=>setSearch(false)}/>}
       <Status />
     </Tooltip.Provider>
   );

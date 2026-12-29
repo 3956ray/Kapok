@@ -49,7 +49,7 @@ export function IconButton({ label, icon: Icon, children, className = '', ...pro
     </Tip>
   );
 }
-export function Modal({ open, onOpenChange, title, description, children, className = '', ...events }) {
+export function Modal({ open, onOpenChange, title, description, children, headerActions, className = '', ...events }) {
   const opener = useRef(null),
     origin = useRef('');
   return (
@@ -73,6 +73,7 @@ export function Modal({ open, onOpenChange, title, description, children, classN
         >
           <header className="modal-head">
             <Dialog.Title>{title}</Dialog.Title>
+            {headerActions}
             <Dialog.Close asChild>
               <button className="icon-button" aria-label="关闭" type="button">
                 <X size={19} />

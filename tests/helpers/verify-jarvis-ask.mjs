@@ -57,14 +57,16 @@ try{
     await open(m,q);
     await btn(m,'执行指令').click();
     await modal(m).locator('#cmd-2').waitFor();
-    const titles=await modal(m).locator('.jarvis-row button:first-child').allTextContents();
+    const titles=await modal(m).locator('.chat-turn').last().locator('.jarvis-row button:first-child').allTextContents();
     assert.deepEqual(titles.map(t=>['广州比赛下半场','正手出盘示范','反手长传'].find(v=>t.includes(v))),['广州比赛下半场','正手出盘示范','反手长传']);
     assert.ok(!m.url().includes('/trainings/'));
   };
   await list();
   assert.ok(!events.some(e=>e[1].includes('/jarvis/')&&!e[1].endsWith('/recent')));
   await screenshot(m,'recent');
-  // Simulate withdrawal between preview and Enter, then fetch unmodified data again.
+  // A new submission, after the preview settles, must fetch the latest visibility.
+  await box(m).fill(q);
+  await modal(m).locator('.chat-preview #cmd-2').waitFor();
   await m.route('**/api/v1/jarvis/recent',async route=>{
     const response=await route.fetch();
     const json=await response.json();
@@ -74,6 +76,7 @@ try{
   await box(m).press('Enter');
   await modal(m).getByText(/没有找到符合条件的视频/).waitFor();
   assert.equal(await modal(m).locator('.jarvis-row').count(),0);
+  await box(m).fill(q);
   await box(m).press('Enter');
   await modal(m).locator('#cmd-2').waitFor();
   const prior=events.length;
@@ -160,6 +163,16 @@ try{
   await open(m,'什么是飞盘比赛中的联防？');
   await send(m,'interpret');
   await modal(m).getByText(/GPT 通用回答/).waitFor();
+  const follow='换一种说法解释一下';
+  await box(m).fill(follow);
+  const request=m.waitForRequest(r=>r.url().endsWith('/jarvis/interpret'));
+  await send(m,'interpret');
+  const body=(await request).postDataJSON();
+  assert.equal(body.input,follow);
+  assert.equal(body.context.length,1);
+  assert.equal(body.context[0].question,'什么是飞盘比赛中的联防？');
+  assert.ok(body.context[0].reply.length>0);
+  await modal(m).locator('.chat-turn').last().getByText(/GPT 通用回答/).waitFor();
   await screenshot(m,'general');
   await m.keyboard.press('Escape');
   await open(m,'帮我直接发：今天要注意换防，还是先不要发。');

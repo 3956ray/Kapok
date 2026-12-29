@@ -75,6 +75,16 @@ test('search accepts JSON and event streams, only sends the submitted query and 
   }
 });
 
+test('only conversation interpretation uses the supplied general context',async()=>{
+  const context=[{question:'什么是联防',reply:'以区域为单位的防守'}];
+  const result=await runTask('interpret','再举个例子',{context,generate:({prompt})=>{
+    assert.deepEqual(JSON.parse(prompt),{context,question:'再举个例子'});
+    return {mode:'general',kind:'all',keywords:[],reply:'例如分区保护场地。'};
+  }});
+  assert.match(result.reply,/分区/);
+  await runTask('web','飞盘规则',{context,search:q=>{assert.equal(q,'飞盘规则');return {results:[]};}});
+});
+
 test('GPT may propose read or compose, never run a tool or invent team results',async()=>{
   const plan={mode:'general',kind:'video',keywords:['上传','编造'],reply:'最近上传了三部短片'};
   const ask=reply=>runTask('interpret','最近小伙伴上传了啥片子？',{generate:()=>reply});

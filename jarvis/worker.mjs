@@ -9,7 +9,7 @@ const worker = {
     if (request.method !== 'POST') return new Response(null, {status:405});
     try {
       const task = new URL(request.url).pathname.slice(1);
-      const { input } = await request.json();
+      const { input, context } = await request.json();
       if (typeof input !== 'string' || !input.trim() || input.length > (task === 'transcribe' ? 4000000 : task === 'web' ? 200 : 5000))
         return new Response(null, {status:400});
       if (task==='transcribe' && !/^[A-Za-z0-9+/]+={0,2}$/.test(input)) return new Response(null,{status:400});
@@ -27,6 +27,7 @@ const worker = {
           });
           return output;
         },
+        context:task==='interpret'?context:undefined,
         search: query => webSearch(query,env)
       });
       return Response.json(result,{headers:{'Cache-Control':'no-store'}});

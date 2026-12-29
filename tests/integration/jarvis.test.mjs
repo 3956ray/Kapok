@@ -109,6 +109,20 @@ test('Jarvis returns evidence from the correct video and only active time commen
   assert.deepEqual((await find()).map(r=>[r.video,r.at]),[[v.id,175]]);
 });
 
+test('context is bounded, limited to interpretation and never sent to web search',async t=>{
+  const {db}=await fixture(t);
+  const calls=[];
+  const service=createService({db,jarvisLimit:{async limit(){return {success:true};}},
+    jarvis:{async fetch(url,options){calls.push(JSON.parse(options.body));return Response.json({});}}});
+  const context=[{question:'什么是联防',reply:'按区域防守',hidden:'private'}];
+  await service.jarvis(member,'interpret',{input:'举例',context});
+  await service.jarvis(member,'web',{input:'飞盘规则',context});
+  assert.deepEqual(calls,[{input:'举例',context:[{question:'什么是联防',reply:'按区域防守'}]},{input:'飞盘规则'}]);
+  for(const bad of [true,[null],[...context,...context,...context],[{question:'x',reply:'a'.repeat(601)}]])
+    await assert.rejects(service.jarvis(member,'interpret',{input:'举例',context:bad}),{code:'INVALID_INPUT'});
+  assert.equal(calls.length,2);
+});
+
 test('remote calls share a per-member allowance and leave local search usable',async t=>{
   const {db,ids}=await fixture(t);
   const keys=[];

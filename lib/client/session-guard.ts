@@ -38,9 +38,10 @@ export const draftPrefix = 'kapok:reflection-draft:';
 export const draftKey = (actorId: string, draftId: string) => draftPrefix + encodeURIComponent(actorId) + ':' + encodeURIComponent(draftId);
 export function clearActorDrafts(storage: Storage, actorId: string) {
     const prefix = draftPrefix + encodeURIComponent(actorId) + ':';
+    const jarvisPrefix = 'kapok:jarvis:' + encodeURIComponent(actorId) + ':';
     for (let i = storage.length - 1; i >= 0; i--) {
         const key = storage.key(i);
-        if (key?.startsWith(prefix)) storage.removeItem(key);
+        if (key?.startsWith(prefix) || key?.startsWith(jarvisPrefix)) storage.removeItem(key);
     }
 }
 export type SessionSignal = {

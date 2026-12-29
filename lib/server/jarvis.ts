@@ -74,14 +74,14 @@ export function createJarvis({db, activeMember}: Pick<LearningDependencies,'db'|
     const before = await activeMember(p);
     const invalid = () => new DomainError('INVALID_INPUT','请检查 Jarvis 请求。');
     if (!payload || typeof payload !== 'object') throw invalid();
-    const external = async (task:string,input:string) => {
+    const external = async (task:string,input:string,context?:Array<{question:string;reply:string}>) => {
       const unavailable = () => new DomainError('SERVICE_UNAVAILABLE',task==='web'?'联网服务暂不可用，可继续查队内内容。':'智能服务暂不可用，可继续使用文字搜索和编辑。',503,true);
       if (!assistant || !limit) throw unavailable();
       if (!(await limit.limit({key: before.user.id})).success)
         throw new DomainError('SERVICE_UNAVAILABLE','智能请求过于频繁，请稍后重试。',429,true);
       try {
         const response = await assistant.fetch('https://jarvis.internal/'+task,{
-          method:'POST',body:JSON.stringify({input}),signal:AbortSignal.timeout(19000),
+          method:'POST',body:JSON.stringify({input,context}),signal:AbortSignal.timeout(19000),
         });
         if (!response.ok) throw unavailable();
         return await response.json();
@@ -140,7 +140,12 @@ export function createJarvis({db, activeMember}: Pick<LearningDependencies,'db'|
         (task==='draft'||task==='keywords') ? 5000 : 0;
       if (typeof input!=='string'||!input.trim()||input.length>max) throw invalid();
       if(task==='web' && withholdWeb(input)) throw new DomainError('INVALID_INPUT','请单独提交一组公开关键词。');
-      result=await external(task,input);
+      if(task==='interpret' && 'context' in payload) {
+        const context=(payload as {context:unknown}).context;
+        if(!Array.isArray(context)||context.length>2||context.some(pair=>!pair ||
+          typeof pair.question!=='string'||pair.question.length>500||typeof pair.reply!=='string'||pair.reply.length>600))throw invalid();
+        result=await external('interpret',input,context.map(({question,reply})=>({question,reply})));
+      } else result=await external(task,input);
     }
     const after = await activeMember(p);
     if (before.user.id!==after.user.id || before.membership.teamId!==after.membership.teamId ||
