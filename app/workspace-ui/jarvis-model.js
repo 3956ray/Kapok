@@ -1,3 +1,4 @@
+import { withholdWeb } from '../../lib/jarvis-web.js';
 import { catalogEntries } from './collection-model.js';
 import { timeLabel } from './timepoints.js';
 import { presentGrowth } from './growth.js';
@@ -30,10 +31,6 @@ export function recentRequest(raw) {
 
 export function requiresReview(body) {
   return /不[^，。！？\n]{0,10}(?:发|公开|分享|同步|推送)|别|不要|不用|不想|暂缓|停止|仅限|私下|只给我|本人可见|再发|等我|确认|留着|先留|稍后|看完|先审|先看|先给我|看看|审核|检查|草稿|预览|私人|私密|自己可见|算了|等一下|等等|取消|改成|撤回|再说|[?？]/.test(body);
-}
-
-export function withholdWeb(text) {
-  return /算了|取消|撤回|等一下|等等|暂停|停止|再说|先别|隐私|私人|私密|保密|不要|不想|禁止|别(?:搜|查|发|传|外|上|联)|(?:不|没)(?:要|用|必|想|能|可以|再|允许|能再)?(?:搜|查|发|传|外|上网|联网)|仅限?队内|只(?:在|查|搜|看)队内|会不会|能不能|能否|可以吗/.test(text.replace(/\s/g,''));
 }
 
 export function parseRequest(raw) {

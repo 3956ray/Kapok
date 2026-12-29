@@ -1,4 +1,5 @@
 import type { Principal } from '../contracts/index';
+import { withholdWeb } from '../jarvis-web.js';
 import { DomainError } from './domain.ts';
 import { accessMembershipFence } from './identity.ts';
 import { learningPostVisible, type LearningDependencies } from './learning.ts';
@@ -138,6 +139,7 @@ export function createJarvis({db, activeMember}: Pick<LearningDependencies,'db'|
       const max = task==='web' ? 200 : task==='transcribe' ? 4000000 : task==='interpret' ? 500 :
         (task==='draft'||task==='keywords') ? 5000 : 0;
       if (typeof input!=='string'||!input.trim()||input.length>max) throw invalid();
+      if(task==='web' && withholdWeb(input)) throw new DomainError('INVALID_INPUT','请单独提交一组公开关键词。');
       result=await external(task,input);
     }
     const after = await activeMember(p);

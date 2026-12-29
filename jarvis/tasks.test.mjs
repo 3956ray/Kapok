@@ -87,9 +87,10 @@ test('GPT may propose read or compose, never run a tool or invent team results',
   assert.equal((await read('冲刺')).answer,'');
   assert.equal((await read('')).answer,'');
   const docs=JSON.stringify({documents:[{n:1,excerpt:'倒盘后直传。'},{n:2,excerpt:'耐心倒盘，注意弱侧。'}]});
-  const cite=(n,answer,quote='倒盘')=>runTask('answer',docs,{generate:()=>({n,quote,answer})});
+  const cite=(n,answer,quote='注意弱侧')=>runTask('answer',docs,{generate:()=>({n,quote,answer})});
   assert.equal((await cite(2,'注意弱侧')).answer,'注意弱侧 [2]');
   assert.equal((await cite(1,'注意弱侧','注意弱侧')).answer,'');
+  assert.equal((await cite(1,'注意弱侧','倒盘')).answer,'');
   for(const msg of ['见 09:30','三分十五秒','已发布','已帮你加入收藏','见 https://example.com']) {
     assert.equal((await cite(2,msg)).answer,'',msg);
   }

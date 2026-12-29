@@ -121,6 +121,14 @@ test('remote calls share a per-member allowance and leave local search usable',a
     jarvis:{async fetch(){assert.fail('must not reach the assistant');}}
   });
   await assert.rejects(service.jarvis(outsider,'web',{input:'term'}));
+  for(const suffix of ['别把这段发到网上','改成只在队里查','还是别了','不要传到外面','先不联网','只搜内部','cancel']) {
+    for(const sep of ['','，']) {
+      const input='飞盘战术'+sep+suffix;
+      assert.equal(parseRequest('联网查一下'+input).action,'withhold',input);
+      await assert.rejects(service.jarvis(member,'web',{input}),{code:'INVALID_INPUT'});
+    }
+  }
+  assert.equal(parseRequest('联网查一下飞盘和极限飞盘有什么区别？').action,'web');
   await assert.rejects(service.jarvis(member,'unknown',{input:'term'}));
   for(const task of ['web','keywords','draft','transcribe','interpret'])
     await assert.rejects(service.jarvis(member,task,{input:'YQ=='}),{status:429});

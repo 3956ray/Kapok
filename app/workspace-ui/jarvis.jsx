@@ -4,8 +4,9 @@ import { useNav } from './router';
 import { day, useData } from './store';
 import { Modal } from './ui';
 import { prepareSave, saveNote } from './growth.js';
+import { withholdWeb } from '../../lib/jarvis-web.js';
 import { Voice } from './jarvis-voice';
-import { catalog, recentLabels, requiresReview, ensureBookmark, freshBookmarks, keywords, localMatches, matchesSubject, withholdWeb, parseRequest, pendingPublication, resolveTarget, resultEntry, suggestNote } from './jarvis-model.js';
+import { catalog, recentLabels, requiresReview, ensureBookmark, freshBookmarks, keywords, localMatches, matchesSubject, parseRequest, pendingPublication, resolveTarget, resultEntry, suggestNote } from './jarvis-model.js';
 
 const pages = [
   ['训练室','/trainings'],['成长记录','/growth'],['队内动态','/activity'],['队伍成员','/members'],
@@ -226,7 +227,7 @@ export function Jarvis({close,previous,rememberResults}) {
     const text=value.trim();
     if(!text && mode!=='team') return;
     if((mode==='team' && request.action==='withhold') || (mode==='web' && withholdWeb(text))) {
-      setError('未发送联网请求。请只输入希望公开搜索的关键词。');return;
+      setError('未发送联网请求。请单独输入一组公开关键词，或回到「问一问」查队内资料。');return;
     }
     if(mode==='web'||mode==='team'&&request.action==='web') {
       const query=mode==='web'?text:request.query;

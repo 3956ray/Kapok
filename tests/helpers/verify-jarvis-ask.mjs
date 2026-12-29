@@ -65,7 +65,12 @@ try{
   assert.ok(!events.some(e=>e[1].includes('/jarvis/')&&!e[1].endsWith('/recent')));
   await screenshot(m,'recent');
   // Simulate withdrawal between preview and Enter, then fetch unmodified data again.
-  await m.route('**/api/v1/jarvis/recent',route=>route.fulfill({json:{data:[]}}),{times:1});
+  await m.route('**/api/v1/jarvis/recent',async route=>{
+    const response=await route.fetch();
+    const json=await response.json();
+    assert.equal(json.data.length,3);
+    await route.fulfill({response,json:{...json,data:[]}});
+  },{times:1});
   await box(m).press('Enter');
   await modal(m).getByText(/没有找到符合条件的视频/).waitFor();
   assert.equal(await modal(m).locator('.jarvis-row').count(),0);
@@ -133,9 +138,17 @@ try{
   await btn(m,'原文发到队内动态').click();
   await m.getByRole('heading',{name:raw,exact:true}).waitFor();
   await verify(raw);
-  await open(m,'联网查一下测试，算了不要联网');
-  await box(m).press('Enter');
-  await modal(m).getByText(/未发送联网请求/).waitFor();
+  await open(m);
+  for(const mode of ['问一问','联网']) {
+    await btn(m,mode).click();
+    const field=mode==='联网'?modal(m).getByLabel('公开搜索词'):box(m);
+    for(const suffix of ['算了不要联网','别把这段发到网上','改成只在队里查','还是别了']) {
+      await field.fill('联网查一下测试，'+suffix);
+      await field.press('Enter');
+      await modal(m).getByText(/未发送联网请求/).waitFor();
+    }
+  }
+  await btn(m,'问一问').click();
   assert.ok(!events.some(e=>e[1].endsWith('/jarvis/web')));
   await box(m).fill('联网查一下 WFDF Ultimate rules 2025');
   const web=await send(m,'web');
