@@ -363,7 +363,10 @@ function Conversation({close,chat}) {
   const direct=mode==='team' && request.action==='publish';
   const list=remote?.recent||recent;
   const writing=mode==='draft' && value.trim() && !requiresReview(value);
-  const empty=!chat.turns.length && !sending;
+  const empty=!chat.loading&&!chat.turns.length && !sending;
+  useEffect(()=>{
+    chat.hold.current=!!(busy||value||draft||selection.length||removal||chat.confirm||mode!=='team');
+  });
   const preview=mode==='team' && !!value.trim() && !sending && (results.length>0 || command ||
     request.action==='search' && (list || remote));
   // History actions must not consume or overwrite unsent text in the composer.
@@ -432,7 +435,7 @@ function Conversation({close,chat}) {
     headerActions={!draft&&<ChatTools chat={guarded} disabled={busy}/>}
     onOpenAutoFocus={event=>{event.preventDefault();if(!window.matchMedia('(pointer:coarse)').matches)input.current?.focus();}}>
     <div ref={sensitive} className="chat-layout">
-    {draft ? <div className="jarvis-review">
+    {chat.loading ? <p className="chat-caption" role="status">正在同步对话…</p> : draft ? <div className="jarvis-review">
       <label>标题<input maxLength={60} value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label>
       <label>正文<textarea rows={6} maxLength={5000} value={draft.body} onChange={e=>setDraft({...draft,body:e.target.value})}/></label>
       <label>类别<select value={draft.category} onChange={e=>setDraft({...draft,category:e.target.value})}>
@@ -476,7 +479,7 @@ function Conversation({close,chat}) {
               {!list&&<button disabled={busy} onClick={()=>perform(lookup)}>智能检索</button>}
             </div>}
           </div>}
-          {chat.warning&&<p role="status">{chat.warning}</p>}
+          {chat.warning&&<p role="status">{chat.warning} <button disabled={busy||chat.saving} onClick={chat.retry}>重新同步</button></p>}
           {error&&<p role="alert">{error}</p>}
           {busy&&!sending&&<p role="status">正在处理…</p>}
           {mode==='team'&&<>
@@ -523,7 +526,7 @@ function Conversation({close,chat}) {
         onClick={()=>setDraft({...suggestNote(value),training:capture?.parent||''})}>保留原文</button>
         {writing&&<button className="btn" disabled={busy} onClick={()=>perform(()=>saveDraft({...suggestNote(value.trim()),training:capture?.parent||''},true))}>原文发到队内动态</button>}
         <button className="btn primary" disabled={busy||!value.trim()} onClick={submitAction}>整理成复盘</button></div>}
-          {empty&&<p className="chat-caption">对话仅保存在此浏览器 · 语音由 Cloudflare 转写</p>}
+          {empty&&<p className="chat-caption">对话随账号同步，仅自己可见 · 语音由 Cloudflare 转写</p>}
         </div>
       </section>
     </>}

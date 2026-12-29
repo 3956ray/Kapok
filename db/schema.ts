@@ -436,3 +436,22 @@ export const readerDiscussions = sqliteTable('reader_discussions', {
 export const teamBulletins = sqliteTable('team_bulletins', {
   teamId: text('team_id').primaryKey().references(() => teams.id), selection: text('selection'), version: integer('version').notNull(),
 }, t => [check('bulletin_version', sql`${t.version}>0`)]);
+
+export const jarvisThreads = sqliteTable('jarvis_threads', {
+  id:text('id').primaryKey().notNull(),
+  teamId:text('team_id').notNull().references(()=>teams.id),
+  ownerId:text('owner_id').notNull().references(()=>users.id),
+  latest:integer('latest').notNull().default(0),
+  removed:integer('removed').notNull().default(0),
+}, t=>[index('jarvis_threads_owner').on(t.teamId,t.ownerId,t.removed,t.latest),
+  check('jarvis_removed',sql`${t.removed} IN (0,1)`)]);
+
+export const jarvisTurns = sqliteTable('jarvis_turns', {
+  seq:integer('seq').primaryKey({autoIncrement:true}),
+  threadId:text('thread_id').notNull().references(()=>jarvisThreads.id),
+  turnId:text('turn_id').notNull(),
+  payload:text('payload').notNull(),
+  createdAt:integer('created_at').notNull(),
+}, t=>[uniqueIndex('jarvis_turn_once').on(t.threadId,t.turnId),
+  index('jarvis_turn_order').on(t.threadId,t.seq),
+  check('jarvis_payload',sql`json_valid(${t.payload}) AND length(${t.payload})<=20000`)]);

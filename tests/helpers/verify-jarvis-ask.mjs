@@ -62,7 +62,7 @@ try{
     assert.ok(!m.url().includes('/trainings/'));
   };
   await list();
-  assert.ok(!events.some(e=>e[1].includes('/jarvis/')&&!e[1].endsWith('/recent')));
+  assert.ok(!events.some(e=>e[1].includes('/jarvis/')&&!e[1].endsWith('/recent')&&!e[1].endsWith('/history')));
   await screenshot(m,'recent');
   // A new submission, after the preview settles, must fetch the latest visibility.
   await box(m).fill(q);
@@ -79,14 +79,15 @@ try{
   await box(m).fill(q);
   await box(m).press('Enter');
   await modal(m).locator('#cmd-2').waitFor();
-  const prior=events.length;
+  const actions=()=>events.filter(e=>!e[1].endsWith('/history')).length;
+  const prior=actions();
   await box(m).fill('收藏第二篇复盘');
   await box(m).press('Enter');
   await modal(m).getByText(/没有可确定的目标/).waitFor();
   await box(m).fill('把第一个视频和第二个复盘整理成合集');
   await box(m).press('Enter');
   await modal(m).getByText(/再指定刚才的序号/).waitFor();
-  assert.equal(events.length,prior);
+  assert.equal(actions(),prior);
   await box(m).fill('把第二个视频加入收藏');
   await box(m).press('Enter');
   await modal(m).waitFor({state:'hidden'});

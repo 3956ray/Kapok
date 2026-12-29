@@ -615,7 +615,7 @@ export function PersonalTools({ recycle }) {
           <div className="desk-row">
             <div className="desk-copy">
               <strong>导出本人数据</strong>
-              <small>个人资料、复盘、收藏备注和自己的发布记录 · JSON</small>
+              <small>个人资料、复盘、收藏备注、个人发布和 Jarvis 对话 · JSON</small>
             </div>
             <button className="btn" disabled={action.busy} onClick={exportData}>
               <Download size={15} />

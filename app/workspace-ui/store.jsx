@@ -128,7 +128,8 @@ function Verified({actorId,logoutHref,initial,session,logout,children}) {
       throw error;
     }
   },[actorId,initial.account.membership,initial.account.user.id]);
-  const ctx = useMemo(()=>({actorId,account:data.account,refresh,logoutHref,
+  const historyBox=useRef({pending:[]});
+  const ctx = useMemo(()=>({actorId,account:data.account,refresh,logoutHref,historyBox,
     authorize:() => latest.current.authorize(),
     isCurrent:token => latest.current.isCurrent(token),
     subscribe,

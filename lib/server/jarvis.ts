@@ -1,4 +1,5 @@
 import type { Principal } from '../contracts/index';
+import { history } from './jarvis-history.ts';
 import { withholdWeb } from '../jarvis-web.js';
 import { DomainError } from './domain.ts';
 import { accessMembershipFence } from './identity.ts';
@@ -90,7 +91,9 @@ export function createJarvis({db, activeMember}: Pick<LearningDependencies,'db'|
     const guard=accessMembershipFence(p,before);
     const scope=common.replace('__FENCE__',guard.predicate);
     let result: unknown;
-    if (task==='recent') {
+    if (task==='history') {
+      result=await history(db,p,before,payload);
+    } else if (task==='recent') {
       const {kind, count, mine=false, filter=''}=payload as {kind:string;count:number;mine?:boolean;filter?:string};
       if (!['video','reflection','training','announcement','topic_collection','article','all'].includes(kind)
         || !Number.isInteger(count) || count<1 || count>30 || typeof mine!=='boolean'

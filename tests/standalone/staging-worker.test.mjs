@@ -51,6 +51,7 @@ const migrations = [
   "0029_field_positions.sql",
   "0030_team_bulletin.sql",
   "0031_topic_reflection_items.sql",
+  "0032_jarvis_history.sql",
 ];
 
 test("the default build targets only synthetic D1, with Worker-first assets and no public routes", () => {

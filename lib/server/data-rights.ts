@@ -150,6 +150,10 @@ export function createDataRightsService({ db, clock, me, activeMember, operation
             owned(`SELECT d.id,d.source_kind AS sourceKind,d.source_id AS sourceId,d.root_id AS rootId,d.reply_to_id AS replyToId,
                 CASE WHEN d.status='active' THEN d.body END AS text,d.status,d.created_at AS createdAt
                 FROM reader_discussions d JOIN owner o ON o.id=d.author_id ORDER BY d.created_at,d.id`),
+            owned(`SELECT h.id AS threadId,t.created_at AS createdAt,t.payload
+                FROM jarvis_threads h JOIN owner o ON o.id=h.owner_id JOIN jarvis_turns t ON t.thread_id=h.id
+                JOIN memberships m ON m.user_id=o.id AND m.team_id=h.team_id AND m.status='active'
+                WHERE h.removed=0 ORDER BY t.seq`),
         ]);
         const profile = result[0].results[0] as PersonalExport['profile'] | undefined;
         if (!profile) throw new DomainError('FORBIDDEN', '账号状态已变化，请重新确认。', 403);
@@ -169,6 +173,8 @@ export function createDataRightsService({ db, clock, me, activeMember, operation
             materialAssets:result[9].results as PersonalExport['materialAssets'],
             trainingDiscussions:result[10].results as PersonalExport['trainingDiscussions'],
             readerDiscussions:result[12].results as PersonalExport['readerDiscussions'],
+            jarvisHistory:(result[13].results as Record<string,unknown>[]).map(row=>({threadId:String(row.threadId),createdAt:Number(row.createdAt),
+                turn:JSON.parse(String(row.payload))})),
             generatedAt: clock().toISOString(),
             profile: profile.avatar ? profile : {discName:profile.discName,jerseyNumber:profile.jerseyNumber,bio:profile.bio},
             reflections: availability<PersonalExport['reflections'][number] & {storedPhotos:string;pendingPhotos:number;photoVersion:number;photoSharingVersion:number;photoGeneration:number}>(result[1].results)

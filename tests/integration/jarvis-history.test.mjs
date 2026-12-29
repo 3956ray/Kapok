@@ -1,28 +1,68 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {historyKey,readThreads,persistTurn,previousGeneral,sameOrder,storedTurn,addTurn} from '../../app/workspace-ui/jarvis-history.js';
-import {clearActorDrafts} from '../../lib/client/session-guard.ts';
+import {previousGeneral,sameOrder,storedTurn,addTurn} from '../../app/workspace-ui/jarvis-history.js';
+import {createSharingFixture,principals} from '../helpers/sharing-browser-fixture.mjs';
 
-function local(){
-  const map=new Map();
-  return {get length(){return map.size;},key:i=>Array.from(map.keys())[i],getItem:k=>map.get(k),
-    setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
-}
-const scope=(actorId,epoch=1)=>historyKey({actorId,account:{membership:{id:'m',teamId:'t',epoch,role:'member'}}});
+const {admin,author,member,outsider}=principals;
 const say=(prompt,time=1)=>({id:crypto.randomUUID(),time,kind:'general',prompt,reply:'通用答案'});
-
-test('Jarvis threads are personal, epoch scoped, removable, and logout clears only one actor',()=>{
-  const storage=local(),id=crypto.randomUUID();
-  persistTurn(storage,scope('A'),id,say('甲'),false);
-  persistTurn(storage,scope('A:B'),id,say('乙'),false);
-  assert.equal(readThreads(storage,scope('A',2)).length,0);
-  assert.equal(readThreads(storage,scope('A'))[0].turns[0].prompt,'甲');
-  assert.equal(readThreads(storage,scope('A:B'))[0].turns[0].prompt,'乙');
-  clearActorDrafts(storage,'A');
-  assert.equal(readThreads(storage,scope('A')).length,0);
-  assert.equal(readThreads(storage,scope('A:B')).length,1);
-  assert.throws(()=>persistTurn(storage,scope('A'),id,say('late'),true));
-  assert.equal(readThreads(storage,scope('A')).length,0);
+async function fixture(t){
+  const {db,service,dispose,ids}=await createSharingFixture();
+  t.after(dispose);
+  const epoch=(await service.me(member)).membership.epoch;
+  const request=(body,actor=member)=>service.jarvis(actor,'history',{epoch,...body});
+  const read=(id,version)=>request({action:'read',id,version});
+  const append=(id,turn,create=false)=>request({action:'append',id,turn,create});
+  const remove=(id,version)=>request({action:'remove',id,version});
+  return {db,service,ids,request,read,append,remove,epoch};
+}
+test('history only follows its authenticated owner, including exports, never a team administrator',async t=>{
+  const {service,db,ids,request,append,read,epoch}=await fixture(t);
+  const id=crypto.randomUUID(),turn={...say('个人对话'),kind:'team',rows:[{title:'临时标题'}],answer:'临时答案',count:1};
+  const {version}=await append(id,turn,true);
+  const live=await read();
+  assert.equal(live.threads[0].title,'个人对话');
+  assert.equal(live.turns[0].id,turn.id);
+  assert.doesNotMatch(JSON.stringify(live),/临时|通用答案/);
+  assert.equal((await service.exportOwnData(member)).jarvisHistory[0].turn.prompt,turn.prompt);
+  for(const actor of [admin,author]){
+    const as=body=>request({...body,epoch:undefined},actor);
+    await assert.rejects(as({action:'read',id}));
+    const theirEpoch=(await service.me(actor)).membership.epoch;
+    const other=body=>request({...body,epoch:theirEpoch},actor);
+    assert.deepEqual(await other({action:'read',id}),{threads:[],turns:[]});
+    assert.deepEqual((await service.exportOwnData(actor)).jarvisHistory,[]);
+    await assert.rejects(other({action:'append',create:true,id,turn}),{code:'VERSION_CONFLICT'});
+    await assert.rejects(other({action:'remove',id,version}),{code:'VERSION_CONFLICT'});
+  }
+  await assert.rejects(request({action:'read',ownerId:ids.member}),{code:'INVALID_INPUT'});
+  await assert.rejects(request({action:'read',epoch:epoch+1}),{code:'FORBIDDEN'});
+  await assert.rejects(request({action:'read'},outsider));
+  await assert.rejects(request({action:'read'},null));
+  assert.equal((await read()).turns.length,1);
+  await db.prepare("UPDATE memberships SET status='paused' WHERE user_id=?").bind(ids.member).run();
+  await assert.rejects(read(id));
+  await assert.rejects(append(id,say('暂停')));
+  assert.deepEqual((await service.exportOwnData(member)).jarvisHistory,[]);
+});
+test('two devices append once each, deletion checks revisions and fences offline retries',async t=>{
+  const {read,append,remove,service,db}=await fixture(t);
+  const id=crypto.randomUUID(),first=say('手机');
+  const a=await append(id,first,true);
+  assert.deepEqual(await append(id,first,true),a);
+  await assert.rejects(append(id,{...first,prompt:'篡改'}),{code:'VERSION_CONFLICT'});
+  assert.deepEqual((await read(id,a.version)).turns,[]);
+  await Promise.all([append(id,say('电脑')),append(id,say('继续'))]);
+  const result=await read(id,a.version);
+  assert.deepEqual(result.turns.map(t=>t.prompt).sort(),['手机','电脑','继续'].sort());
+  await assert.rejects(remove(id,a.version),{code:'VERSION_CONFLICT'});
+  const latest=result.threads[0].version;
+  assert.ok((await remove(id,latest)).removed);
+  assert.ok((await remove(id,latest)).removed);
+  await assert.rejects(append(id,first,true),{code:'VERSION_CONFLICT'});
+  await assert.rejects(append(id,say('电脑')), {code:'VERSION_CONFLICT'});
+  assert.deepEqual(await read(),{threads:[],turns:[]});
+  assert.deepEqual((await service.exportOwnData(member)).jarvisHistory,[]);
+  assert.equal(await db.prepare('SELECT count(*) n FROM jarvis_turns').first('n'),0);
 });
 
 test('history stores submitted prompts and stable positions without snapshots or executable links',()=>{
@@ -39,9 +79,6 @@ test('history stores submitted prompts and stable positions without snapshots or
   ]});
   assert.deepEqual(web.sources.map(s=>s.title),['safe']);
   assert.equal(storedTurn({...turn,time:Number.MAX_SAFE_INTEGER}),null);
-  const store=local();
-  store.setItem(scope('A')+crypto.randomUUID(),'{broken');
-  assert.deepEqual(readThreads(store,scope('A')),[]);
 });
 
 test('general context is bounded to two consecutive general replies and never includes receipts, team results or web pages',()=>{
@@ -54,16 +91,14 @@ test('general context is bounded to two consecutive general replies and never in
   }
 });
 
-test('storage bounds the history and isolates quota errors',()=>{
-  const storage=local(),prefix=scope('A');
+test('retained history is bounded per account and thread, including the export',async t=>{
+  const {append,read,service}=await fixture(t);
   let id;
-  for(let i=1;i<=41;i++)persistTurn(storage,prefix,id=crypto.randomUUID(),say('对话'+i,i),false);
-  assert.equal(storage.length,40);
-  for(let i=42;i<=101;i++)persistTurn(storage,prefix,id,say('问题'+i,i),true);
-  const latest=readThreads(storage,prefix)[0];
+  for(let i=1;i<=41;i++)await append(id=crypto.randomUUID(),say('对话'+i,i),true);
+  for(let i=42;i<=101;i++)await append(id,say('问题'+i,i));
+  const latest=await read();
+  assert.equal(latest.threads.length,40);
   assert.equal(latest.turns.length,60);
   assert.equal(latest.turns[0].prompt,'问题42');
-  storage.setItem=()=>{throw Error('full');};
-  assert.throws(()=>persistTurn(storage,prefix,id,say('extra'),true),/full/);
-  assert.deepEqual(readThreads(storage,prefix)[0],latest);
+  assert.equal((await service.exportOwnData(member)).jarvisHistory.length,99);
 });

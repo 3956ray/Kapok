@@ -34,6 +34,10 @@ const person=async (role,width)=>{
 async function open(p,text=''){
   await btn(p,'搜索工作区').click();
   await box(p).fill(text);
+  await synced(p);
+}
+async function synced(p){
+  await modal(p).locator('button[aria-label="新对话"]:enabled').waitFor({state:'attached'});
 }
 async function screenshot(p,label){
   assert.ok(await modal(p).evaluate(el=>el.scrollWidth<=el.clientWidth+1));
@@ -51,11 +55,14 @@ try {
     await input.fill(text);
     await btn(m,'执行指令').click();
     await p.locator('textarea:enabled').first().waitFor();
+    await synced(m);
   };
   const toggle=async()=>{if(!desktop)await btn(m,'历史对话').click();};
   const start=async()=>{await btn(m,'新对话').click();await p.locator('.chat-welcome').waitFor();};
-  const q='查询最近发的视频有哪些。';
+  const q=desktop?'最近发布的视频有哪些？':'查询最近发的视频有哪些。';
   await open(m);
+  if(await turns.count())await start();
+  const baseline=await p.locator('.chat-thread').count();
   await screenshot(m,'empty');
   await input.fill('还未发送的内容');
   await btn(m,'联网').click();
@@ -71,7 +78,21 @@ try {
   await p.getByLabel('公开搜索词').fill('');
   await btn(m,'问一问').click();
   await input.fill('');
-  await submit(q);
+  // The batch commits but the client loses the receipt. Retrying must only save history once.
+  let dropped=false;
+  await m.route('**/api/v1/jarvis/history',async route=>{
+    if(dropped||route.request().postDataJSON().action!=='append')return route.continue();
+    dropped=true;
+    const receipt=await route.fetch();
+    assert.equal(receipt.status(),200);
+    await route.abort();
+  });
+  await input.fill(q);
+  await btn(m,'执行指令').click();
+  await p.locator('.chat-main').getByText('重新同步',{exact:true}).click();
+  await synced(m);
+  assert.ok(dropped);
+  assert.equal(await turns.count(),1);
   await p.locator('#cmd-2').waitFor();
   await screenshot(m,'recent');
   await btn(m,'想和写').click();
@@ -86,6 +107,25 @@ try {
   await submit('最近的复盘有哪些？');
   assert.equal(await turns.count(),2);
   await screenshot(m,'conversation');
+  // Independent browser contexts with no shared cookies, local state or origin.
+  const other=await person('member',1280);
+  await open(other);
+  const remote=modal(other);
+  await remote.locator('.chat-turn').nth(1).waitFor();
+  assert.equal(await remote.locator('.chat-feed').getByText(q,{exact:true}).count(),1);
+  const admin=await person('admin',1280);
+  await open(admin);
+  assert.equal(await modal(admin).getByText(q,{exact:true}).count(),0);
+  assert.equal(await btn(admin,q).count(),0);
+  await admin.close();
+  await box(other).fill('最近的训练有哪些？');
+  await btn(other,'执行指令').click();
+  await remote.locator('.chat-turn').nth(2).waitFor();
+  await synced(other);
+  await m.bringToFront();
+  await m.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await turns.nth(2).waitFor();
+  await screenshot(m,'synced');
   await start();
   await submit('收藏第二个');
   await p.getByText(/没有可确定的目标/).waitFor();
@@ -95,12 +135,12 @@ try {
   await toggle();
   await screenshot(m,'history');
   const history=p.getByRole('complementary');
-  assert.equal(await history.locator('.chat-thread').count(),2);
+  assert.equal(await history.locator('.chat-thread').count(),baseline+2);
   await btn(history,q).click();
-  assert.equal(await turns.count(),2);
+  await turns.nth(2).waitFor();
   await m.reload();
   await open(m);
-  await turns.nth(1).waitFor();
+  await turns.first().waitFor();
   assert.equal(await p.getByText('还未发送的内容').count(),0);
   await toggle();
   await btn(history,'最近三条视频').click();
@@ -117,8 +157,14 @@ try {
   await btn(history,'取消删除').click();
   await btn(history,'删除对话 '+q).click();
   await btn(history,'确认删除对话').click();
+  await synced(m);
+  await other.bringToFront();
+  await other.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await remote.locator('.chat-welcome').waitFor();
+  assert.equal(await btn(other,q).count(),0);
+  await other.close();
   await m.reload();await open(m);await toggle();
-  assert.equal(await history.locator('.chat-thread').count(),1);
+  assert.equal(await history.locator('.chat-thread').count(),baseline+1);
   assert.equal(await btn(history,q).count(),0);
   await start();
   let hold;

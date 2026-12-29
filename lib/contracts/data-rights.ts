@@ -16,6 +16,7 @@ export type ManagedMember = NonNullable<Me['membership']> & {
     jerseyNumber: string;
 };
 export type PersonalExport = {
+    jarvisHistory: {threadId:string;createdAt:number;turn:Record<string,unknown>}[];
     format: 'kapok-personal-v1';
     generatedAt: string;
     profile: { discName: string; jerseyNumber: string; bio?: string; avatar?: string };
