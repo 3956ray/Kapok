@@ -37,6 +37,44 @@ test('Jarvis search honors current read grants, private notes, epoch and announc
   await assert.rejects(s.jarvis(member,'web',{input:'资料'}),{code:'SERVICE_UNAVAILABLE'});
 });
 
+test('real mobile wording lists videos by publication, mixes both sources and fences withdrawn rows',async t=>{
+  const {service:s,db,ids}=await fixture(t);
+  const q='查询最近发的视频有哪些。';
+  const request=parseRequest(q);
+  assert.deepEqual(request.recent,{kind:'video',count:10,mine:false,filter:''});
+  for (const text of ['最近小伙伴上传了啥片子？','我们最近上传了哪些视频？','看下最新的录像','有哪些新视频','视频有哪些']) {
+    assert.deepEqual(parseRequest(text).recent,request.recent,text);
+  }
+  assert.equal(parseRequest('最近的长传视频').recent.filter,'长传');
+  assert.equal(parseRequest('我最近发的比赛视频').recent.mine,true);
+  assert.equal(parseRequest('最近三条视频').recent.count,3);
+  assert.equal(parseRequest('最近的复盘有哪些？').recent.kind,'reflection');
+  const find=(who=member,params={})=>s.jarvis(who,'recent',{...request.recent,...params});
+  assert.deepEqual(await find(),[]);
+  await assert.rejects(find(outsider));
+  await assert.rejects(find(member,{count:31}),{code:'INVALID_INPUT'});
+  await assert.rejects(find(member,{kind:'bogus'}),{code:'INVALID_INPUT'});
+  const add=async (title,date,key)=>{
+    const tr=await s.saveTraining(admin,null,{title,description:'练习',date,status:'published'},'training-'+key);
+    return s.addVideo(admin,tr.id,{title,source:'bilibili',url:'https://www.bilibili.com/video/'+key+'/',position:0},key);
+  };
+  const old=await add('后记事，先发布','2026-12-31','BV1xx411c7mD');
+  const fresh=await add('比赛：新发布','2026-09-01','BV1xx411c7mE');
+  const post=await s.saveLearningPost(author,null,{kind:'video',category:'基本功',title:'反手示范',video:{source:'youtube',url:'https://youtu.be/dQw4w9WgXcQ'}},'post');
+  await s.publishLearningPost(author,post.id,{expectedVersion:post.version,expectedMembershipEpoch:post.membershipEpoch},'pub');
+  await db.prepare("UPDATE video_events SET published_at=CASE video_id WHEN ? THEN '2021-01-01' ELSE '2030-02-01' END").bind(old.id).run();
+  const rows=await find();
+  assert.deepEqual(rows.map(r=>r.title),['比赛：新发布','反手示范','后记事，先发布']);
+  assert.equal(resultEntry(rows[0]).ref.id,fresh.id);
+  assert.equal(resultEntry(rows[1]).to,'/trainings/'+post.id);
+  assert.equal((await find(member,{count:1})).length,1);
+  assert.equal((await find(member,{filter:'比赛'})).length,1);
+  assert.deepEqual((await find(author,{mine:true})).map(r=>r.id),[post.id]);
+  await db.prepare("UPDATE memberships SET status='paused' WHERE user_id=?").bind(ids.author).run();
+  await db.prepare("UPDATE videos SET status='deleted' WHERE id=?").bind(fresh.id).run();
+  assert.deepEqual((await find()).map(r=>r.video),[old.id]);
+});
+
 test('Jarvis returns evidence from the correct video and only active time comments',async t=>{
   const {service:s,db}=await fixture(t);
   const tr=await s.saveTraining(admin,null,{title:'比赛',description:'传盘',date:'2026-10-19',status:'published'},'tr');
@@ -48,7 +86,20 @@ test('Jarvis returns evidence from the correct video and only active time commen
   assert.deepEqual(rows.map(x=>x.at),[215,832]);
   assert.deepEqual((await s.jarvis(member,'search',{terms:[['下半场']]})).map(x=>x.at),[null]);
   assert.equal(resultEntry(rows[0]).to,'/trainings/'+tr.id+'?video='+v.id+'&t=215&comment='+c.id);
-  await db.prepare("UPDATE video_comments SET status='deleted' WHERE id=?").bind(c.id).run();
+  let calls=0;
+  const answering=createService({db,jarvisLimit:{async limit(){return {success:true};}},jarvis:{async fetch(url,options){
+    const sent=JSON.parse(JSON.parse(options.body).input);
+    assert.equal(url,'https://jarvis.internal/answer');
+    assert.deepEqual(sent.documents.map(d=>d.seconds),[215,832]);
+    assert.ok(!options.body.includes(v.id) && !options.body.includes('私密'));
+    if(++calls===2) await db.prepare("UPDATE video_comments SET status='deleted' WHERE id=?").bind(c.id).run();
+    return Response.json({answer:'查看讨论 [1]'});
+  }}});
+  const ask=()=>answering.jarvis(member,'answer',{terms:[['破联防']],input:'如何破联防？',documents:['私密']});
+  assert.equal((await ask()).answer,'查看讨论 [1]');
+  await assert.rejects(ask(),{code:'FORBIDDEN'});
+  assert.deepEqual(await ask(),{rows:[],answer:''});
+  assert.equal(calls,2);
   assert.deepEqual(await find(),[]);
   await db.prepare('UPDATE trainings SET workspace_details=? WHERE id=?').bind(JSON.stringify({chapters:{
     [url]:[{title:'破联防',at:175}],'old-url':[{title:'破联防',at:500}]
@@ -69,10 +120,10 @@ test('remote calls share a per-member allowance and leave local search usable',a
   });
   await assert.rejects(service.jarvis(outsider,'web',{input:'term'}));
   await assert.rejects(service.jarvis(member,'unknown',{input:'term'}));
-  for(const task of ['web','keywords','draft','transcribe'])
+  for(const task of ['web','keywords','draft','transcribe','interpret'])
     await assert.rejects(service.jarvis(member,task,{input:'YQ=='}),{status:429});
   assert.ok(Array.isArray(await service.jarvis(member,'search',{terms:[['换防']]})));
-  assert.deepEqual(keys,Array(4).fill(ids.member));
+  assert.deepEqual(keys,Array(5).fill(ids.member));
 });
 
 test('Jarvis HTTP requires bound actor, forwards only input, rechecks membership after remote work',async t=>{
@@ -82,7 +133,7 @@ test('Jarvis HTTP requires bound actor, forwards only input, rechecks membership
     assert.equal(url,'https://jarvis.internal/web');
     assert.deepEqual(JSON.parse(options.body),{input:'zone offense'});
     calls++;
-    if(calls===2) await db.prepare("UPDATE memberships SET status='suspended' WHERE user_id=?").bind(ids.member).run();
+    if(calls===2) await db.prepare("UPDATE memberships SET status='paused' WHERE user_id=?").bind(ids.member).run();
     return Response.json({sources:[]});
   }}});
   const invoke=async who=>dispatchApi(new Request('https://kapok.test/api/v1/jarvis/web',{
@@ -94,7 +145,7 @@ test('Jarvis HTTP requires bound actor, forwards only input, rechecks membership
   const ok=await invoke(member);
   assert.equal(ok.status,200,await ok.clone().text());
   assert.match(ok.headers.get('cache-control'),/no-store/);
-  assert.notEqual((await invoke(member)).status,200);
+  assert.equal((await invoke(member)).status,403);
   assert.equal(calls,2);
 });
 
@@ -104,6 +155,11 @@ test('Jarvis resolves follow-ups by explicit position and never picks an ambiguo
   assert.equal(resolveTarget(parseRequest('收藏训练'),null,[],rows),null);
   assert.equal(parseRequest('收藏这个视频').current,true);
   assert.equal(parseRequest('取消收藏这篇复盘').action,'remove');
+  assert.equal(parseRequest('帮我直接发：今天练了接盘').action,'publish');
+  assert.equal(parseRequest('帮我直接发：今天练了接盘，还是先不要发').action,'draft');
+  assert.deepEqual(parseRequest('把第二个视频加入收藏'),{action:'bookmark',index:1});
+  assert.deepEqual(parseRequest('把第一个和第二个整理成合集'),{action:'collect',indices:[0,1]});
+  assert.deepEqual(parseRequest('联网查一下飞盘规则'),{action:'web',query:'飞盘规则'});
   assert.equal(parseRequest('不要收藏这个视频').action,'search');
   assert.equal(parseRequest('写复盘：直接发布到队内动态：内容').action,'draft');
   assert.equal(parseRequest('直接发布到队内动态：耐心倒盘').action,'publish');

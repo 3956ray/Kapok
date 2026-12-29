@@ -3,7 +3,7 @@ import { DomainError } from './domain.ts';
 import { accessMembershipFence } from './identity.ts';
 import { learningPostVisible, type LearningDependencies } from './learning.ts';
 import { teamReadableReflection } from './reflection-visibility.ts';
-import { topicVideoVisible } from './topic-collections.ts';
+import { topicVideoVisible, topicVisible } from './topic-collections.ts';
 
 // Query the current published sources, not an asynchronously refreshed copy.
 // Keep compound groups small for D1. Personal drafts / bookmarks stay in the
@@ -14,10 +14,10 @@ const common = `
     SELECT t.*,coalesce(a.disc_name,'')||' '||coalesce(a.jersey_number,'')||'号 '||t.date||' 训练' meta
     FROM trainings t JOIN scope s ON t.team_id=s.team LEFT JOIN profiles a ON a.user_id=t.publisher_id WHERE t.status IN ('published','archived')
   ), media AS (
-    SELECT v.id,v.title,t.id parent,t.workspace_details details,t.meta||' '||t.title||' 视频' meta,coalesce(v.url,'/api/v1/videos/'||v.id||'/media') media_key
+    SELECT v.id,v.title,v.publisher_id,t.title training_title,t.id parent,t.workspace_details details,t.meta||' '||t.title||' 视频' meta,coalesce(v.url,'/api/v1/videos/'||v.id||'/media') media_key
     FROM trainings_view t JOIN videos v ON v.training_id=t.id WHERE ${topicVideoVisible}
   ), posts AS (
-    SELECT lpub.*,coalesce(a.disc_name,'')||' '||coalesce(a.jersey_number,'')||'号 '||
+    SELECT lpub.*,lp.owner_id publisher_id,coalesce(a.disc_name,'')||' '||coalesce(a.jersey_number,'')||'号 '||
       coalesce(json_extract(lpub.workspace_details,'$.date'),substr(lpub.published_at,1,10))||' '||
       (CASE WHEN lpub.kind='video' THEN '视频' ELSE '图文' END) meta
     FROM learning_posts lp JOIN scope s ON lp.team_id=s.team LEFT JOIN profiles a ON a.user_id=lp.owner_id
@@ -27,7 +27,23 @@ const common = `
     FROM reflections r JOIN scope s ON r.team_id=s.team LEFT JOIN profiles a ON a.user_id=r.owner_id WHERE ${teamReadableReflection}
   ), notices AS (
     SELECT a.* FROM announcements a JOIN scope s ON a.team_id=s.team WHERE a.status='published'
-  ), entries(kind,id,title,body,video,at,comment,meta) AS (`;
+  )`;
+const entries = ', entries(kind,id,title,body,video,at,comment,meta) AS (';
+// Video publish time is the first time teammates could actually watch it.
+const recent = `, recent(kind,id,title,video,publishedAt,caption,owner,genre) AS `;
+const timeline = `(
+  SELECT 'video',m.parent,m.title,m.id,e.published_at,m.training_title,m.publisher_id,'video'
+    FROM media m JOIN video_events e ON e.video_id=m.id
+  UNION ALL SELECT 'learning_post',post_id,title,NULL,published_at,category,publisher_id,
+    CASE WHEN kind='video' THEN 'video' ELSE 'article' END FROM posts
+  UNION ALL SELECT 'reflection',id,coalesce(nullif(title,''),'未命名复盘'),NULL,published_at,category,owner_id,'reflection'
+    FROM notes WHERE published_at IS NOT NULL
+  UNION ALL SELECT 'announcement',id,title,NULL,published_at,'公告',NULL,'announcement' FROM notices
+  UNION ALL SELECT 'topic_collection',tc.id,tcp.title,NULL,tcp.published_at,tcp.category,tc.owner_id,'topic_collection'
+    FROM topic_collections tc JOIN scope s ON tc.team_id=s.team
+    JOIN topic_collection_publications tcp ON tcp.collection_id=tc.id WHERE ${topicVisible}
+ )`;
+const trainingDates = `(SELECT 'training',id,title,NULL,date,'训练日期',publisher_id,'training' FROM trainings_view)`;
 const groups = [
   `SELECT 'reflection',id,coalesce(nullif(title,''),'未命名复盘'),text,NULL,NULL,NULL,meta FROM notes
    UNION ALL SELECT 'announcement',id,title,text,NULL,NULL,NULL,'公告' FROM notices
@@ -57,26 +73,7 @@ export function createJarvis({db, activeMember}: Pick<LearningDependencies,'db'|
     const before = await activeMember(p);
     const invalid = () => new DomainError('INVALID_INPUT','请检查 Jarvis 请求。');
     if (!payload || typeof payload !== 'object') throw invalid();
-    let result: unknown;
-    if (task === 'search') {
-      const {terms} = payload as {terms:string[][]};
-      if (!Array.isArray(terms) || !terms.length || terms.length>6 || terms.some(list=>!Array.isArray(list)
-        || !list.length || list.length>5 || list.some(w=>typeof w!=='string'||!w.trim()||w.length>64))) throw invalid();
-      const guard=accessMembershipFence(p,before);
-      const filter = terms.map(list=>'('+list.map(()=> 'instr(lower(meta||char(10)||title||char(10)||coalesce(body,\'\')),?)>0').join(' OR ')+')').join(' AND ');
-      // A matching title alone is not evidence for every timestamp in the video.
-      const evidence = terms.flat().map(()=> "instr(lower(coalesce(body,'')),?)>0").join(' OR ');
-      const values = terms.flat().map(s=>s.toLowerCase());
-      const rows = await db.batch(groups.map((group,i)=>db.prepare(common.replace('__FENCE__',guard.predicate) + group + `)
-        SELECT kind,id,title,substr(body,1,125) AS excerpt,video,at,comment FROM entries
-        WHERE ${filter} ${i?'AND ('+evidence+')':''}
-        ORDER BY (at IS NOT NULL) DESC, title,id,video,at,comment LIMIT 30`)
-        .bind(before.membership.teamId,...guard.values,...values,...(i?values:[]))));
-      result = rows.flatMap(r=>r.results);
-    } else {
-      const {input}=payload as {input:string};
-      const max = task==='web' ? 200 : task==='transcribe' ? 4000000 : (task==='draft'||task==='keywords') ? 5000 : 0;
-      if (typeof input!=='string'||!input.trim()||input.length>max) throw invalid();
+    const external = async (task:string,input:string) => {
       const unavailable = () => new DomainError('SERVICE_UNAVAILABLE',task==='web'?'联网服务暂不可用，可继续查队内内容。':'智能服务暂不可用，可继续使用文字搜索和编辑。',503,true);
       if (!assistant || !limit) throw unavailable();
       if (!(await limit.limit({key: before.user.id})).success)
@@ -86,8 +83,62 @@ export function createJarvis({db, activeMember}: Pick<LearningDependencies,'db'|
           method:'POST',body:JSON.stringify({input}),signal:AbortSignal.timeout(19000),
         });
         if (!response.ok) throw unavailable();
-        result = await response.json();
+        return await response.json();
       } catch { throw unavailable(); }
+    };
+    const guard=accessMembershipFence(p,before);
+    const scope=common.replace('__FENCE__',guard.predicate);
+    let result: unknown;
+    if (task==='recent') {
+      const {kind, count, mine=false, filter=''}=payload as {kind:string;count:number;mine?:boolean;filter?:string};
+      if (!['video','reflection','training','announcement','topic_collection','article','all'].includes(kind)
+        || !Number.isInteger(count) || count<1 || count>30 || typeof mine!=='boolean'
+        || typeof filter!=='string' || filter.length>64) throw invalid();
+      const list=await db.prepare(scope+recent+(kind==='training'?trainingDates:timeline)+`
+        SELECT kind,id,title,video,publishedAt,caption,genre FROM recent
+        WHERE (?='all' OR genre=?)
+          AND (?=0 OR owner=?) AND instr(lower(title||' '||coalesce(caption,'')),lower(?))>0
+        ORDER BY publishedAt DESC,kind,id,video LIMIT ?`)
+        .bind(before.membership.teamId,...guard.values,kind,kind,Number(mine),before.user.id,filter.trim(),count).all();
+      result=list.results;
+    } else if (task === 'search' || task==='answer') {
+      const {terms} = payload as {terms:string[][]};
+      if (!Array.isArray(terms) || !terms.length || terms.length>6 || terms.some(list=>!Array.isArray(list)
+        || !list.length || list.length>5 || list.some(w=>typeof w!=='string'||!w.trim()||w.length>64))) throw invalid();
+      const filter = terms.map(list=>'('+list.map(()=> 'instr(lower(meta||char(10)||title||char(10)||coalesce(body,\'\')),?)>0').join(' OR ')+')').join(' AND ');
+      // A matching title alone is not evidence for every timestamp in the video.
+      const evidence = terms.flat().map(()=> "instr(lower(coalesce(body,'')),?)>0").join(' OR ');
+      const values = terms.flat().map(s=>s.toLowerCase());
+      const read = () => db.batch<{title:string;excerpt:string|null;at:number|null}>(groups.map((group,i)=>db.prepare(scope + entries + group + `)
+        SELECT kind,id,title,substr(body,1,125) AS excerpt,video,at,comment FROM entries
+        WHERE ${filter} ${i?'AND ('+evidence+')':''}
+        ORDER BY (at IS NOT NULL) DESC, title,id,video,at,comment LIMIT 30`)
+        .bind(before.membership.teamId,...guard.values,...values,...(i?values:[]))));
+      const rows=(await read()).flatMap(r=>r.results);
+      if (task==='search') result=rows;
+      else {
+        const {input}=payload as {input:string};
+        if (typeof input!=='string'||!input.trim()||input.length>500) throw invalid();
+        // Use only server-selected, currently readable extracts. Never send draft or bookmark text.
+        const evidence=rows.filter(row=>row.excerpt).sort((a,b)=>Number(b.at!=null)-Number(a.at!=null)).slice(0,6);
+        if (!evidence.length) result={rows,answer:''};
+        else {
+          const prompt=JSON.stringify({question:input,documents:evidence.map(({title,excerpt,at},i)=>
+            ({n:i+1,title:String(title).slice(0,100),excerpt,seconds:at}))});
+          const summary=await external('answer',prompt);
+          // A grant, note or comment may have changed while GPT was working.
+          if (JSON.stringify(rows)!==JSON.stringify((await read()).flatMap(r=>r.results)))
+            throw new DomainError('FORBIDDEN','资料或权限已变化，请重新查询。',403);
+          result={rows:evidence,answer:summary && typeof summary==='object' && 'answer' in summary &&
+            typeof summary.answer==='string' ? summary.answer : ''};
+        }
+      }
+    } else {
+      const {input}=payload as {input:string};
+      const max = task==='web' ? 200 : task==='transcribe' ? 4000000 : task==='interpret' ? 500 :
+        (task==='draft'||task==='keywords') ? 5000 : 0;
+      if (typeof input!=='string'||!input.trim()||input.length>max) throw invalid();
+      result=await external(task,input);
     }
     const after = await activeMember(p);
     if (before.user.id!==after.user.id || before.membership.teamId!==after.membership.teamId ||

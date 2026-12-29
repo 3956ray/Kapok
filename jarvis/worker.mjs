@@ -21,8 +21,8 @@ const worker = {
         generate: async ({schema, system, prompt}) => {
           const ai = createAI({binding:env.AI});
           const { output } = await generateText({
-            model:ai(env.TEXT_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast'),
-            system, prompt, output:Output.object({schema}), maxRetries:0, temperature:0,
+            model:ai(env.TEXT_MODEL || '@cf/openai/gpt-oss-20b'),
+            system, prompt, output:Output.object({schema}), reasoning:'low', maxRetries:0, temperature:0,
             abortSignal:AbortSignal.timeout(15000)
           });
           return output;

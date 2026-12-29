@@ -5,32 +5,60 @@ import { presentGrowth } from './growth.js';
 const normalize = s => String(s ?? '').normalize('NFKC').trim().toLowerCase();
 const source = (kind,id) => ({kind,id});
 const labels = {training:'训练', article:'图文', video:'视频', reflection:'复盘', announcement:'公告', learning_post:'资料'};
-const ordinal = /^[第]?([一二三四五六七八九十]|\d+)(?:个|条|篇|段|项)$/;
+const number = s=>Number(s)||'零一二三四五六七八九十'.indexOf(s);
+const ordinal = /^第?([一二三四五六七八九十]|\d+)(?:个|条|篇|段|项|部|场|份)(?:视频|影片|笔记|复盘|训练|内容|合集|图文)?$/;
+export const recentLabels = {video:'视频',training:'训练',reflection:'复盘',article:'图文',announcement:'公告',topic_collection:'合集',all:'动态'};
+
+export function recentRequest(raw) {
+  let s=normalize(raw).replace(/[\s?,，。!、]/g,'');
+  const latest=/最近|近期|最新|刚刚?|新发|新传|新上|新更|新视频|新片|新鲜/.test(s);
+  if (!latest && !/有哪些|有啥|有什么|列出|列一下|所有|全部|哪几|看下|看看|列表/.test(s)) return null;
+  const kind=/视频|影片|录像|短片|片子|录影/.test(s)?'video':/复盘|笔记|思路/.test(s)?'reflection':
+    /公告|通知/.test(s)?'announcement':/合集/.test(s)?'topic_collection':/图文|文章/.test(s)?'article':
+    /训练/.test(s)?'training':/动态|内容|更新|发布|发了/.test(s)?'all':null;
+  if(!kind) return null;
+  const amount=s.match(/([一二三四五六七八九十]|\d{1,2})(?:个|条|部|篇|场|段|份)/);
+  const mine=/我(?:自己)?(?:的|发|上传|分享|录|传|最近|新)/.test(s.replace(/帮我|给我|让我/g,''));
+  s=s.replace(/(?:最新|最近|近期|刚刚?|新鲜|查询|查看|列出|列一下|请问|有没有|有什么|有哪些|有哪几|都有啥|哪些|有啥|啥|什么|看一下|看看|看下|帮我|给我|让我|想看|能看到|搜索|找一下|所有|全部|我们|队里|队内|队友们?|大家|小伙伴们?|球队|全队|我自己|我的|我|公开|上传|更新|发布|分享|发表|发出|发了|发|新增|上架|上线|新|视频|录像|影片|片子|短片|录影|动态|内容|列表|一下|一共|哪几|的|啦|吗|吧|呢|了|都|查|找|看|搜|有|[一二三四五六七八九十\d]+(?:个|条|部|篇|场|段|份))/g,'');
+  if(s==='传')s='';
+  if(kind!=='video') s=s.replace(/复盘|笔记|思路|公告|通知|合集|图文|文章|训练/g,'');
+  if (!latest && s) return null;
+  if (/怎么|为什么|如何|谁|哪天|多少|几点|收藏|编辑|删除|取消|不要|别|整理|加入|写|自己|打开|[年月日]/.test(s)) return null;
+  if(s.length>28)return null;
+  return {kind,count:amount?Math.max(1,Math.min(30,number(amount[1]))):10,mine,filter:s};
+}
+
+export function requiresReview(body) {
+  return /不[^，。！？\n]{0,10}(?:发|公开|分享|同步|推送)|别|不要|不用|不想|暂缓|停止|仅限|私下|只给我|本人可见|再发|等我|确认|留着|先留|稍后|看完|先审|先看|先给我|看看|审核|检查|草稿|预览|私人|私密|自己可见|算了|等一下|等等|取消|改成|撤回|再说|[?？]/.test(body);
+}
 
 export function parseRequest(raw) {
   const text = raw.trim().replace(/^(?:请你?|麻烦你?|帮我|给我|我想要?|能不能)+/,'').trim();
-  const post = text.match(/^直接发布到队内动态[：:]\s*([\s\S]+)$/);
-  if (post) {
-    // A correction anywhere in the utterance cancels immediate distribution.
-    const review=/不[^，。！？\n]{0,10}(?:发|公开|分享|同步|推送)|别|不要|不用|不想|暂缓|停止|仅限|私下|只给我|本人可见|再发|等我|确认|留着|先留|稍后|看完|先审|先看|先给我|看看|审核|检查|草稿|预览|私人|私密|自己可见|算了|等一下|等等|取消|改成|撤回|再说|[?？]/.test(post[1]);
-    return {action:review?'draft':'publish',body:post[1]};
-  }
-  const draft = text.match(/^(?:写|新建|记|整理|编辑)(?:一篇|一个|一下|下)?(?:复盘|思路|笔记)[，,：:\s]+([\s\S]+)$/);
+  const post = text.match(/^(?:直接发(?:布|送)?(?:一条|一篇)?(?:到|上|在)?(?:队内)?(?:动态|复盘)?|发(?:布|送)?到(?:队内)?动态|发一条(?:队内)?动态)[，,。：:\s]+([\s\S]+)$/);
+  if (post) return {action:requiresReview(post[1])?'draft':'publish',body:post[1].trim()};
+  const draft = text.match(/^(?:写|新建|起草|记|整理|编辑|记录)(?:一篇|一个|一条|个|一下|下)?(?:训练)?(?:复盘|思路|笔记|想法)[，,。：:\s]*([\s\S]*)$/);
   if (draft) return {action:'draft',body:draft[1]};
-  const web = text.match(/^(?:联网搜(?:索)?|上网查|全网搜)[，,：:\s]*(.+)$/);
-  if (web) return {action:'web',query:web[1]};
-  const save = text.match(/^把(.+?)收藏(?:起来)?[。！!]?$/);
-  const intent = save ? [text,'收藏',save[1]] : text.match(/^(取消收藏|收藏|打开|编辑)\s*(.*)$/);
-  if (intent) {
-    const target=intent[2].replace(/[。！!]+$/,'').trim();
+  const web = text.match(/^(?:联网(?:搜索|搜|查询|查|找)?|上网(?:搜|查|找)(?:索|询)?|全网搜(?:索)?|在网上(?:查|搜|找))(?:一下|一查|一搜|下)?[，,：:\s]*(.+)$/);
+  if (web) return {action:'web',query:web[1].trim()};
+  const collect=text.match(/^(?:把|将)?(.+?)(?:加入|放入|收进|收录到|加到|整理成|整理为)(?:一个|同一个|新)?合集[。！!]?$/);
+  if (collect) {
+    const seq=collect[1].split(/和|、|跟|以及|[,，]/).map(t=>t.trim().match(ordinal)?.[1]);
+    if(seq.length<=30 && seq.every(Boolean))return {action:'collect',indices:seq.map(v=>number(v)-1)};
+    if (/^(?:这些|刚才的|上面这些|全部)(?:资料|内容|视频|结果)?$/.test(collect[1]))return {action:'collect',all:true};
+  }
+  const save = text.match(/^(?:把|将)(.+?)(?:加入(?:我的)?收藏(?:夹)?|收藏(?:起来)?|收起来|存到收藏夹)[。！!]?$/);
+  const intent = save ? [text,'收藏',save[1]] : text.match(/^(取消收藏|收藏|打开|编辑|收集|加入收藏)\s*(.*)$/);
+  if (intent && !/^(?:收藏夹|收藏的|收藏里)/.test(text)) {
+    const target=intent[2].replace(/[。！!]+$/,'').replace(/^(?:一下|下)/,'').trim();
     const index=target.match(ordinal)?.[1];
-    const action=({'取消收藏':'remove','收藏':'bookmark','打开':'open','编辑':'edit'})[intent[1]];
-    if (index) return {action,index:(Number(index)||'零一二三四五六七八九十'.indexOf(index))-1};
+    const action=({'取消收藏':'remove','收藏':'bookmark','收集':'bookmark','加入收藏':'bookmark','打开':'open','编辑':'edit'})[intent[1]];
+    if (index) return {action,index:number(index)-1};
     if (/^(?:当前|这个|这篇|这条|本条|刚才的|刚才那|这|它)(?:的)?(?:训练|视频|影片|笔记|复盘|合集|图文|内容|片段|一段)?$/.test(target))
       return {action,current:true,clip:/片段|一段/.test(target),subject:target};
     if(target && !/(?:不要|别发|还是|先不|等等|算了|[？?，,])/.test(target)) return {action,query:target};
   }
-  return {action:'search',query:text};
+  const recent=recentRequest(text);
+  return recent?{action:'search',query:text,recent}:{action:'search',query:text};
 }
 
 export function keywords(raw, now=new Date()) {
@@ -38,7 +66,7 @@ export function keywords(raw, now=new Date()) {
     const d=new Date(now.getFullYear(),now.getMonth()+(day?0:offset),day?now.getDate()+offset:1);
     return [d.getFullYear(),d.getMonth()+1,...(day?[d.getDate()]:[])].map(s=>String(s).padStart(2,'0')).join('-');
   };
-  const q=normalize(raw).replace(/^(?:帮我|给我|我想|请|查找|搜一下|找一下|搜索|找出|找|查|看一下|看看|之前|上次|最近|我们|队里|的)+/,'')
+  const q=normalize(raw).replace(/^(?:上次|之前)?(?:训练|比赛)(?:时|中)?我们(?:是)?怎么/,'').replace(/^(?:帮我|给我|我想|请|查询|查找|搜一下|找一下|搜索|找出|找|查|看一下|看看|之前|上次|最近|我们|队里|的)+/,'')
     .replace(/^(?:是)?怎么(?:样)?/,'').replace(/[?？。！!]+$/,'').replace(/(.+)的$/,'$1')
     .replace(/(.+?)的(?:相关)?(?:片段|录像|影片|资料|案例|记录|有哪些)$/,'$1')
     .replace(/(联防|防守|进攻)的(?:训练|视频|比赛)$/,'$1').replace(/比赛录像/g,'比赛')
@@ -102,14 +130,14 @@ export function localMatches(entries, query, terms) {
     .sort((a,b)=>rank(a)-rank(b)||(b.date||'').localeCompare(a.date||'')).slice(0,30);
 }
 
-export function resultEntry({id,kind,title,video,at,comment,excerpt}) {
+export function resultEntry({id,kind,title,video,at,comment,excerpt,genre,caption,publishedAt}) {
   const params = new URLSearchParams();
   if(video) params.set('video',video);
   if(at!=null) params.set('t',String(at));
   if(comment) params.set('comment',comment);
-  const base=kind==='reflection'?'/notes/':kind==='announcement'?'/announcements/':'/trainings/';
+  const base=kind==='topic_collection'?'/collections/':kind==='reflection'?'/notes/':kind==='announcement'?'/announcements/':'/trainings/';
   return {title:title||'无标题',to:base+encodeURIComponent(id)+(params.size?'?'+params:''),
-    tag:(comment?'讨论':labels[kind])+(at!=null?' · '+timeLabel(at):''), excerpt,
+    tag:(comment?'讨论':recentLabels[genre]||labels[kind])+(at!=null?' · '+timeLabel(at):''), excerpt:genre?[publishedAt?.slice(0,10),caption!==title&&caption].filter(Boolean).join(' · '):excerpt,
     ref:kind!=='announcement' && source(kind,video||id),at};
 }
 

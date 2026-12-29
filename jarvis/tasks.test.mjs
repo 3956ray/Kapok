@@ -75,6 +75,19 @@ test('search accepts JSON and event streams, only sends the submitted query and 
   }
 });
 
+test('GPT may propose read or compose, never run a tool or invent team results',async()=>{
+  const plan={mode:'general',kind:'video',keywords:['上传','编造'],reply:'最近上传了三部短片'};
+  const ask=reply=>runTask('interpret','最近小伙伴上传了啥片子？',{generate:()=>reply});
+  assert.deepEqual(await ask(plan),{mode:'search',kind:'video',keywords:['上传'],reply:''});
+  for(const mode of ['web','publish','bookmark','remove'])await assert.rejects(ask({...plan,mode}));
+  await assert.rejects(ask({...plan,actor:'admin'}));
+  const prompt=JSON.stringify({question:'怎么破联防',documents:[{n:1,excerpt:'耐心倒盘后向前传。'}]});
+  const read=quote=>runTask('answer',prompt,{generate:()=>({answer:'先耐心倒盘',quote})});
+  assert.equal((await read('耐心倒盘')).answer,'先耐心倒盘 [1]');
+  assert.equal((await read('冲刺')).answer,'');
+  assert.equal((await read('')).answer,'');
+});
+
 test('installed AI SDK encodes a typed request for the binding and rejects malformed replies',async()=>{
   const input='换防时需要沟通。';
   const note={title:'换防',category:'团队配合',body:input};
@@ -86,6 +99,7 @@ test('installed AI SDK encodes a typed request for the binding and rejects malfo
     return task==='transcribe'?{text:input}:Response.json({response:JSON.stringify(output)});
   }}});
   assert.deepEqual(await (await invoke('draft',note)).json(),note);
+  assert.equal(calls[0].model,'@cf/openai/gpt-oss-20b');
   assert.equal(calls[0].body.response_format.type,'json_schema');
   assert.equal(calls[0].options.returnRawResponse,true);
   assert.equal((await invoke('draft',{...note,body:null})).status,502);

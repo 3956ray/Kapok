@@ -1,18 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, ArrowUpRight, Bookmark, BookOpen, Check, ChevronRight, Globe, Search } from 'lucide-react';
 import { useNav } from './router';
 import { day, useData } from './store';
 import { Modal } from './ui';
 import { prepareSave, saveNote } from './growth.js';
 import { Voice } from './jarvis-voice';
-import { catalog, ensureBookmark, freshBookmarks, keywords, localMatches, parseRequest, pendingPublication, resolveTarget, resultEntry, suggestNote } from './jarvis-model.js';
+import { catalog, recentLabels, requiresReview, ensureBookmark, freshBookmarks, keywords, localMatches, parseRequest, pendingPublication, resolveTarget, resultEntry, suggestNote } from './jarvis-model.js';
 
 const pages = [
   ['训练室','/trainings'],['成长记录','/growth'],['队内动态','/activity'],['队伍成员','/members'],
   ['想和写','/notes/new','操作'],['训练合集','/collections'],['我的收藏','/growth?filter=bookmarks'],
   ['新建合集','/collections/new','操作'],['新建','/trainings/new','操作'],['我的发布','/account/published'],['我的账户','/account'],
 ];
-const modes={team:'队内',draft:'想和写',web:'联网'};
+const modes={team:'问一问',draft:'想和写',web:'联网'};
 const actions={bookmark:'收藏',remove:'取消收藏',edit:'编辑',open:'打开'};
 const linkFor = r => r.ref?.kind==='video'?'video:'+r.ref.id:r.ref?.kind==='reflection'?'reflection:'+r.ref.id:
   ['training','learning_post'].includes(r.ref?.kind)?r.ref.id:null;
@@ -34,42 +34,56 @@ export function Jarvis({close,previous,rememberResults}) {
   const captureNow=()=>setCapture(reader.current?.());
   const input=useRef(null);
   const running=useRef(null);
+  const pending=useRef(null);
+  const selectedByKey=useRef(false);
   const entries=useMemo(()=>catalog(db,pages),[db]);
   const {saved,savedCollections}=db;
   const current=capture || entries.find(e=>e.to===pathname);
   const request=useMemo(()=>parseRequest(value),[value]);
   const query=request.query ?? '';
   const words=useMemo(()=>keywords(query),[query]);
+  const recent=request.recent;
   const remote=extended?.value===value?extended:null;
   const results=useMemo(()=>{
     if(mode!=='team'||!['search','open','bookmark','remove','edit'].includes(request.action)) return [];
     if(request.current || request.index!=null) return [resolveTarget(request,current,previous,[])].filter(Boolean);
+    if(recent || remote?.exact) return remote?.rows || [];
     const local=localMatches(entries,query,remote?.terms || words);
     const byPath=new Map(local.map(r=>[r.to,r]));
     for (const row of remote?.rows||[]) if(!byPath.has(row.to)) byPath.set(row.to,row);
     return Array.from(byPath.values());
-  },[entries,mode,request,query,words,remote,current,previous]);
+  },[entries,mode,request,query,words,remote,current,previous,recent]);
 
   useEffect(()=>()=>running.current?.abort(),[]);
   useEffect(()=>{
     const el=document.getElementById('cmd-'+active);
     el?.scrollIntoView({block:'nearest'});
   },[active,value]);
+  // Typing may only search Kapok. Sending reuses an in-flight read even before debounce.
+  const readTeam=useCallback(signal=>{
+    if (pending.current?.value===value && !pending.current.signal.aborted) return pending.current.promise;
+    const promise=recent
+      ? ctx.ask('recent',recent,signal).then(rows=>({value,rows:rows.map(resultEntry),recent}))
+      : Promise.all([ctx.ask('search',{terms:words},signal),freshBookmarks(ctx,{saved,savedCollections},query,words,signal)])
+        .then(([rows,bookmarks])=>({value,rows:[...rows.map(resultEntry),...bookmarks]}));
+    pending.current={value,signal,promise};
+    return promise;
+  },[ctx,query,recent,saved,savedCollections,value,words]);
+  const canRead=!!recent || !!words.length && words.length<=6 && words.flat().every(s=>s.length<=64);
   useEffect(()=>{
-    if(mode!=='team'||!words.length||words.length>6||words.flat().some(s=>s.length>64)||
-      !['search','open','bookmark','edit','remove'].includes(request.action)) return;
+    if(mode!=='team'||!canRead||!['search','open','bookmark','edit','remove'].includes(request.action)) return;
     const controller=new AbortController();
     const timer=setTimeout(()=>{
-      Promise.all([
-        ctx.ask('search',{terms:words},controller.signal),
-        freshBookmarks(ctx,{saved,savedCollections},query,words,controller.signal),
-      ]).then(([rows,bookmarks])=>{
-        if(!controller.signal.aborted) setExtended(old=>old?.value===value && old.terms?old:{value,rows:[...rows.map(resultEntry),...bookmarks]});
-      }).catch(()=>{if(!controller.signal.aborted) setExtended(old=>old?.value===value && old.terms?old:{value,failed:true});});
-    },300);
+      if(running.current) return;
+      readTeam(controller.signal).then(next=>{
+        if(!controller.signal.aborted) setExtended(old=>old?.value===value && old.exact?old:next);
+      }).catch(()=>{if(!controller.signal.aborted) setExtended(old=>old?.value===value && old.exact?old:{value,failed:true});});
+    },recent?100:300);
     return ()=>{clearTimeout(timer);controller.abort();};
-  },[ctx,words,value,mode,request.action,saved,savedCollections,query]);
+  },[mode,request.action,value,recent,canRead,readTeam]);
   function change(next) {
+    if(remote?.rows?.length && request.action==='search' && mode==='team') remember();
+    pending.current=null;selectedByKey.current=false;
     setValue(next);setExtended(null);setSelection([]);setActive(0);setError('');setRemoval(null);setSources([]);
   }
   function switchMode(next,text='') {
@@ -85,9 +99,9 @@ export function Jarvis({close,previous,rememberResults}) {
     catch(e) { if(!job.signal.aborted) setError(e.message||'请重试。'); }
     finally { if(!job.signal.aborted) {running.current=null;setBusy(false);} }
   }
-  function remember() {
+  function remember(rows=results) {
     // Remember locators, never the previous result text or snippets.
-    rememberResults(results.map(({to,ref,at,own,edit})=>({to,ref,at,own,edit})));
+    rememberResults(rows.map(({to,ref,at,own,edit})=>({to,ref,at,own,edit})));
   }
   function choose(row,action,signal) {
     if(!row) {setError('没有可确定的目标，请先选中一条内容。');return;}
@@ -106,13 +120,57 @@ export function Jarvis({close,previous,rememberResults}) {
       return signal ? work(signal) : perform(work);
     } else visit(action==='edit'?row.edit:row.to);
   }
+  function show(rows,options={}) {
+    setExtended({value,rows,exact:true,...options});
+    setActive(0);setSelection([]);remember(rows);
+  }
   async function lookup(signal) {
-    const {keywords:terms}=await ctx.ask('keywords',{input:value},signal);
-    const groups=terms.flatMap(term=>keywords(term)).slice(0,6);
-    const [rows,bookmarks]=await Promise.all([
-      ctx.ask('search',{terms:groups},signal),freshBookmarks(ctx,db,query,groups,signal)
-    ]);
-    if(!signal.aborted) {setExtended({value,terms:groups,rows:[...rows.map(resultEntry),...bookmarks]});setActive(0);setSelection([]);}
+    const input=value.trim();
+    if(input.length>500) {setError('查询请控制在 500 字内。长文可以直接切换到「想和写」。');return;}
+    const plan=await ctx.ask('interpret',{input},signal);
+    if(signal.aborted)return;
+    if(plan.mode==='draft') {switchMode('draft',input);return;}
+    if(plan.mode==='recent' && /最近|最新|刚|更新|新上|新传|发布|上传|列出|有哪些/.test(input)) {
+      const list={kind:plan.kind,mine:/我(?:的|发|上传|最近)/.test(input),count:10,filter:''};
+      const rows=await ctx.ask('recent',list,signal);
+      if(!signal.aborted)show(rows.map(resultEntry),{recent:list});
+      return;
+    }
+    const terms=plan.keywords.flatMap(word=>keywords(word)).slice(0,6);
+    if(terms.length) {
+      if (question && await answerQuestion(terms,signal))return;
+      const hits=await ctx.ask('search',{terms},signal);
+      if(signal.aborted)return;
+      if(hits.length) return show(hits.map(resultEntry),{terms});
+    }
+    if(plan.mode==='general' && plan.reply) return show([],{general:plan.reply});
+    show(results,{terms});
+  }
+  const question=/怎么|如何|为什么|总结|分析|讲了什么|说了什么|哪些要点/.test(value);
+  async function answerQuestion(terms,signal) {
+    const response=await ctx.ask('answer',{terms,input:value.trim()},signal);
+    if(signal.aborted)return true;
+    if(!response.rows.length)return false;
+    show(response.rows.map(resultEntry),{answer:response.answer,terms});
+    return true;
+  }
+  async function find(signal) {
+    if(selectedByKey.current && results[active])return choose(results[active],'open');
+    const data=remote && !remote.failed ? remote : canRead?await readTeam(signal):null;
+    if(signal.aborted)return;
+    if(recent || data?.recent) return show(data.rows,{recent:recent||data.recent});
+    const found=Array.from(new Map([...results,...(data?.rows||[])].map(row=>[row.to,row])).values());
+    if (question && value.length<=500 && found.length && canRead &&
+        await answerQuestion(data?.terms?.length?data.terms:words,signal))return;
+    if(found.length) return show(found);
+    await lookup(signal);
+  }
+  function collect() {
+    const rows=request.all?previous:request.indices.map(i=>previous[i]);
+    if(!rows.length || rows.some(r=>!r||!linkFor(r))) {setError('请先查找视频、图文或复盘，再指定刚才的序号。');return;}
+    const ids=[...new Set(rows.map(linkFor))];
+    if(ids.length>30) {setError('一次最多选择 30 项。');return;}
+    visit('/collections/new?'+new URLSearchParams([...ids.map(id=>['pick',id]),['batch',crypto.randomUUID()]]));
   }
   function saveDraft(note, direct=false) {
     const id=crypto.randomUUID();
@@ -156,16 +214,25 @@ export function Jarvis({close,previous,rememberResults}) {
   async function submit(signal) {
     const text=value.trim();
     if(!text && mode!=='team') return;
-    if(mode==='web') {
-      const res=await ctx.ask('web',{input:text},signal);
+    if(mode==='web'||mode==='team'&&request.action==='web') {
+      const query=mode==='web'?text:request.query;
+      if(query.length>200){setError('联网搜索请缩短到 200 字以内。');return;}
+      if(mode!=='web')switchMode('web',query);
+      const res=await ctx.ask('web',{input:query},signal);
       if(signal.aborted) return;
       setSources(res.sources);
       if(!res.sources.length)setError('没有找到可引用的公开来源。');
       return;
     }
-    if(mode==='draft') {
-      let note=suggestNote(text), fallback=false;
-      try {note=await ctx.ask('draft',{input:text},signal);}
+    const composing=mode==='team' && request.action==='draft';
+    if(composing) {
+      switchMode('draft',request.body);
+      if(!request.body || requiresReview(request.body))return;
+    }
+    if(mode==='draft'||composing) {
+      const original=composing?request.body:text;
+      let note=suggestNote(original), fallback=false;
+      try {note=await ctx.ask('draft',{input:original},signal);}
       catch(e) {if(signal.aborted)return;if(e.code!=='SERVICE_UNAVAILABLE') throw e;fallback=true;}
       if(!signal.aborted) {
         setDraft({...note,training:capture?.parent||''});
@@ -173,18 +240,13 @@ export function Jarvis({close,previous,rememberResults}) {
       }
       return;
     }
-    if(request.action==='web') {switchMode('web',request.query);return;}
-    if(request.action==='draft') {switchMode('draft',request.body);return;}
+    if(request.action==='collect') return collect();
     // The generic submit path can never publish, including dictation, Enter and IME.
     if(request.action==='publish') {
       setDraft({...suggestNote(request.body),training:capture?.parent||''});
       return;
     }
-    if(request.action==='search') {
-      if(results[active])choose(results[active],'open');
-      else if(text)setError('可等候队内结果，或点「智能检索」提取关键词。');
-      return;
-    }
+    if(request.action==='search') return find(signal);
     if(request.clip && !resolveTarget(request,current,previous,[])) {
       setError('没有可核实的播放时刻，请从带时间点的讨论或章节选择。');return;
     }
@@ -203,6 +265,8 @@ export function Jarvis({close,previous,rememberResults}) {
   }
   const command=actions[request.action];
   const direct=mode==='team' && request.action==='publish';
+  const list=recent||remote?.recent;
+  const writing=mode==='draft' && value.trim() && !requiresReview(value);
   return <Modal open onOpenChange={visible=>{if(!visible&&!busy)close();}} title="Jarvis" className="search-modal jarvis"
     onOpenAutoFocus={event=>{event.preventDefault();input.current?.focus();}}>
     {!draft && <div className="jarvis-modes" role="group" aria-label="选择范围">
@@ -224,18 +288,19 @@ export function Jarvis({close,previous,rememberResults}) {
       </div>
     </div> : <>
       {mode==='web' && <p className="jarvis-help">只输入公开关键词。点击搜索后将发送给外部搜索服务，不附带队内资料。</p>}
+      {mode==='team'&&request.action==='web'&&<p className="jarvis-help">发送后将用「{request.query}」搜索公开网络。</p>}
       {mode==='draft' && <p className="jarvis-help">语音停止后交给 Cloudflare 转写。点「整理成复盘」生成草稿，核对后再发布。</p>}
       <form className="command-input" onSubmit={e=>{e.preventDefault();submitAction();}}>
         {mode==='team'?<Search size={18}/>:mode==='web'?<Globe size={18}/>:null}
         {mode==='draft'?<textarea ref={input} rows={5} maxLength={5000} placeholder="说说训练中发生了什么，或写下你的想法…" aria-label="复盘原文"
           disabled={busy} value={value} onChange={e=>change(e.target.value)}/>:
           <input ref={input} aria-label={mode==='web'?'公开搜索词':'搜索训练、复盘或页面'} autoComplete="off"
-            maxLength={mode==='web'?200:5000} placeholder={mode==='web'?'例如 飞盘破联防训练方法':'查资料，或说「收藏这个视频」'}
+            maxLength={mode==='web'?200:5000} placeholder={mode==='web'?'例如 飞盘破联防训练方法':'问 Jarvis，查资料、写复盘或联网搜索'}
             value={value} disabled={busy} onChange={e=>change(e.target.value)}
             onKeyDown={e=>{
               if(e.nativeEvent.isComposing) return;
               if(mode==='team' && (e.key==='ArrowDown'||e.key==='ArrowUp')){
-                e.preventDefault();
+                e.preventDefault();selectedByKey.current=true;
                 setActive(i=>Math.max(0,Math.min(results.length-1,i+(e.key==='ArrowDown'?1:-1))));
               }
             }}/>}
@@ -244,6 +309,7 @@ export function Jarvis({close,previous,rememberResults}) {
       </form>
       {mode==='draft' && <div className="jarvis-actions"><button className="btn" disabled={busy||!value.trim()}
         onClick={()=>setDraft({...suggestNote(value),training:capture?.parent||''})}>保留原文</button>
+        {writing&&<button className="btn" disabled={busy} onClick={()=>perform(()=>saveDraft({...suggestNote(value.trim()),training:capture?.parent||''},true))}>原文发到队内动态</button>}
         <button className="btn primary" disabled={busy||!value.trim()} onClick={submitAction}>整理成复盘</button></div>}
       {mode==='web' && sources.map(item=><a className="jarvis-link" key={item.url} href={item.url} target="_blank" rel="noreferrer">
         <strong>{item.title} <ArrowUpRight size={14}/></strong><small>{new URL(item.url).hostname}</small>{item.excerpt}</a>)}
@@ -258,6 +324,10 @@ export function Jarvis({close,previous,rememberResults}) {
         {removal && <div className="jarvis-actions"><span>取消收藏将移除私人备注。</span>
           <button className="btn" onClick={()=>setRemoval(null)}>保留</button>
           <button className="btn" disabled={busy} onClick={()=>perform(async()=>{notify(await ensureBookmark(ctx,removal,true));close();})}>确认取消收藏</button></div>}
+        {list && value && !remote && !busy && <p role="status">正在查询最近的{recentLabels[list.kind]}…</p>}
+        {list && results.length>0 && <p className="jarvis-help" role="status">最近的{recentLabels[list.kind]} · {results.length} 条，按{list.kind==='training'?'训练日期':'发布时间'}从新到旧</p>}
+        {remote?.answer&&<p className="jarvis-help" role="status">据队内资料，{remote.answer}</p>}
+        {remote?.general&&<p className="jarvis-help" role="status">GPT 通用回答 · {remote.general}</p>}
         <div className="command-results" aria-label="搜索结果">
           {results.map((row,i)=><div className="jarvis-row" key={row.to+i}>
             <button type="button" id={'cmd-'+i} disabled={busy} className={active===i?'highlight':''}
@@ -269,16 +339,28 @@ export function Jarvis({close,previous,rememberResults}) {
             {!command && value && linkFor(row) && <button type="button" disabled={busy} aria-pressed={selection.includes(linkFor(row))} aria-label={'选入合集 '+row.title} onClick={()=>select(row)}>
               {selection.includes(linkFor(row))?<Check size={16}/>:<BookOpen size={16}/>}</button>}
           </div>)}
-          {!results.length && !request.clip && (command||request.action==='search') && <p className="command-empty">未找到可核对的内容。试试盘名、关键词或视频标题。</p>}
+          {!results.length && !busy && !request.clip && !remote?.failed && !remote?.general &&
+            (command || (request.action==='search' && remote && (list||remote.exact))) &&
+            <p className="command-empty">{list?'没有找到符合条件的'+recentLabels[list.kind]+'。':'没有找到可核对的队内内容。可以换个关键词，或选择联网。'}</p>}
         </div>
         {selection.length>0 && <button className="btn primary" onClick={()=>visit('/collections/new?'+new URLSearchParams([...selection.map(id=>['pick',id]),['batch',crypto.randomUUID()]]))}>整理为合集 · {selection.length}</button>}
         {request.clip && !results.length && <p className="jarvis-help">当前无法核实播放时刻，请选带时间点的讨论或章节。</p>}
         {remote?.failed && <p className="jarvis-help">深度检索暂不可用，仅显示当前工作区。</p>}
         {value && request.action==='search' && <div className="jarvis-actions">
           {!!results.length && <button disabled={busy} onClick={()=>{remember();change('');input.current?.focus();}}>接着说</button>}
-          <button disabled={busy} onClick={()=>perform(lookup)}>智能检索</button>
+          {list && list.count===10 && results.length===10 &&
+            <button disabled={busy} onClick={()=>perform(async signal=>{
+              const more={...list,count:30};
+              const rows=await ctx.ask('recent',more,signal);
+              if(!signal.aborted)show(rows.map(resultEntry),{recent:more});
+            })}>查看更多</button>}
+          {!list && <button disabled={busy} onClick={()=>perform(lookup)}>智能检索</button>}
+          {!list && !results.length && remote?.exact && <button disabled={busy} onClick={()=>switchMode('web',value)}>转到联网搜索</button>}
         </div>}
-        {!value && <p className="jarvis-help">{previous.length?'可以说「收藏第二个」或「打开第一条」。':'按 ↑ ↓ 选择，回车打开。录音停止后由 Cloudflare 转写。'}</p>}
+        {!value && !previous.length && <div className="jarvis-actions">
+          {['最近发布的视频','最近的复盘'].map(q=><button key={q} disabled={busy} onClick={()=>change(q)}>{q}</button>)}
+        </div>}
+        {!value && <p className="jarvis-help">{previous.length?'可以说「收藏第二个」或「打开第一条」。':'可以直接提问、写复盘或说「联网查…」。录音停止后由 Cloudflare 转写。'}</p>}
       </>}
     </>}
     {busy&&<p role="status">正在处理…</p>}
