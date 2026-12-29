@@ -12,10 +12,10 @@ CREATE TABLE jarvis_turns (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   thread_id TEXT NOT NULL REFERENCES jarvis_threads(id),
   turn_id TEXT NOT NULL,
-  payload TEXT NOT NULL CHECK (json_valid(payload) AND length(payload)<=20000),
+  payload TEXT CHECK (payload IS NULL OR (json_valid(payload) AND length(payload)<=20000)),
   created_at INTEGER NOT NULL
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX jarvis_turn_once ON jarvis_turns(thread_id,turn_id);
 --> statement-breakpoint
-CREATE INDEX jarvis_turn_order ON jarvis_turns(thread_id,seq);
+CREATE INDEX jarvis_turn_order ON jarvis_turns(thread_id,seq) WHERE payload IS NOT NULL;

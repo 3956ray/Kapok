@@ -30,13 +30,13 @@ export async function history(db:D1Database,p:Principal|null,account:Member,body
     // A single snapshot: only summaries for other conversations, only the selected thread's turns.
     const [list,messages]=await db.batch<Record<string,unknown>>([
       stmt(`SELECT h.id,h.latest AS version,last.created_at AS updated,
-        (SELECT substr(json_extract(x.payload,'$.prompt'),1,60) FROM jarvis_turns x WHERE x.thread_id=h.id ORDER BY x.seq LIMIT 1) title
+        (SELECT substr(json_extract(x.payload,'$.prompt'),1,60) FROM jarvis_turns x WHERE x.thread_id=h.id AND x.payload IS NOT NULL ORDER BY x.seq LIMIT 1) title
         FROM jarvis_threads h JOIN jarvis_turns last ON last.seq=h.latest AND last.thread_id=h.id
         WHERE removed=0 AND ${mine} ORDER BY h.latest DESC LIMIT ${MAX_THREADS}`,...actor),
       stmt(`WITH chosen AS (SELECT id,latest FROM jarvis_threads WHERE removed=0 AND ${mine}
         AND (? IS NULL OR id=?) ORDER BY latest DESC LIMIT 1)
         SELECT t.payload,t.created_at AS time FROM jarvis_turns t JOIN chosen c ON c.id=t.thread_id
-        WHERE c.latest<>? ORDER BY t.seq LIMIT ${MAX_TURNS}`,...actor,id??null,id??null,version??-1)
+        WHERE c.latest<>? AND t.payload IS NOT NULL ORDER BY t.seq LIMIT ${MAX_TURNS}`,...actor,id??null,id??null,version??-1)
     ]);
     return {threads:list.results,turns:messages.results.map(row=>({...JSON.parse(String(row.payload)),time:row.time}))};
   }
@@ -62,14 +62,20 @@ export async function history(db:D1Database,p:Principal|null,account:Member,body
     stmt(`INSERT INTO jarvis_turns(thread_id,turn_id,payload,created_at)
       SELECT id,?,?,? FROM jarvis_threads WHERE ${own} AND removed=0
       ON CONFLICT(thread_id,turn_id) DO NOTHING`,clean.id,payload,Date.now(),id,...actor),
-    stmt(`UPDATE jarvis_threads SET latest=(SELECT max(seq) FROM jarvis_turns WHERE thread_id=?)
+    stmt(`UPDATE jarvis_threads SET latest=(SELECT max(seq) FROM jarvis_turns WHERE thread_id=? AND payload IS NOT NULL)
       WHERE ${own} AND removed=0`,id,id,...actor),
-    stmt(`DELETE FROM jarvis_turns WHERE thread_id IN (SELECT id FROM jarvis_threads WHERE ${own} AND removed=0)
-      AND seq NOT IN (SELECT seq FROM jarvis_turns WHERE thread_id=? ORDER BY seq DESC LIMIT ${MAX_TURNS})`,id,...actor,id),
+    // Retain the uniqueness key without text so an evicted turn cannot be replayed.
+    stmt(`UPDATE jarvis_turns SET payload=NULL,created_at=0 WHERE payload IS NOT NULL
+      AND thread_id IN (SELECT id FROM jarvis_threads WHERE ${own} AND removed=0)
+      AND seq NOT IN (SELECT seq FROM jarvis_turns WHERE thread_id=? AND payload IS NOT NULL
+        ORDER BY seq DESC LIMIT ${MAX_TURNS})`,id,...actor,id),
     stmt(`UPDATE jarvis_threads SET removed=1 WHERE id IN (SELECT id FROM jarvis_threads WHERE ${mine}
       AND removed=0 ORDER BY latest DESC LIMIT -1 OFFSET ${MAX_THREADS})`,...actor),
     purge,
-    stmt(`SELECT h.latest AS version,t.created_at AS time,t.seq FROM jarvis_threads h
+    stmt(`SELECT h.latest AS version,t.created_at AS time,t.seq,
+        (SELECT json_group_array(turn_id) FROM (SELECT turn_id FROM jarvis_turns
+          WHERE thread_id=h.id AND payload IS NOT NULL ORDER BY seq)) AS seen
+      FROM jarvis_threads h
       JOIN jarvis_turns t ON t.thread_id=h.id WHERE ${own} AND h.removed=0 AND t.turn_id=? AND t.payload=?`,id,...actor,clean.id,payload)
   ];
   if(create)statements.unshift(stmt(`INSERT INTO jarvis_threads(id,team_id,owner_id)

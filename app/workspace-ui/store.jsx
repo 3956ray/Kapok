@@ -145,6 +145,13 @@ function Verified({actorId,logoutHref,initial,session,logout,children}) {
       signal?.addEventListener('abort',abort);
       try {
         return await api('jarvis/'+task,{actorId,method:'POST',body},actorId,controller.signal);
+      } catch(error) {
+        if(!controller.signal.aborted && ['FORBIDDEN','AUTHENTICATION_REQUIRED','ACCOUNT_CHANGED','SESSION_UNVERIFIED'].includes(error.code)){
+          historyBox.current.pending=[];
+          // Immediately conceal both the workspace and the Jarvis portal before revalidating.
+          void latest.current.verify();
+        }
+        throw error;
       } finally {
         session.removeEventListener('abort',abort);
         signal?.removeEventListener('abort',abort);

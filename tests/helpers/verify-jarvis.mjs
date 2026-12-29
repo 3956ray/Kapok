@@ -178,7 +178,7 @@ try {
   assert.equal(events.slice(preflight).filter(e=>e.path?.endsWith('/publication')&&e.status===200).length,1);
   await open(a);
   await query(a,pair);
-  for(const record of records) await button(a,'选入合集 '+record.title).click();
+  for(const record of records) await button(dialog(a).locator('.chat-preview'),'选入合集 '+record.title).click();
   await button(a,'整理为合集 · 2').click();
   await a.waitForURL(/#\/collections\/new\?pick=/);
   const selected=a.getByRole('region',{name:'已选目录'}).getByRole('listitem');

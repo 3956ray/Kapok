@@ -52,8 +52,11 @@ test('two devices append once each, deletion checks revisions and fences offline
   await assert.rejects(append(id,{...first,prompt:'篡改'}),{code:'VERSION_CONFLICT'});
   assert.deepEqual((await read(id,a.version)).turns,[]);
   await Promise.all([append(id,say('电脑')),append(id,say('继续'))]);
+  const fourth=say('手机再次输入');
+  const ack=await append(id,fourth);
   const result=await read(id,a.version);
-  assert.deepEqual(result.turns.map(t=>t.prompt).sort(),['手机','电脑','继续'].sort());
+  assert.deepEqual(JSON.parse(ack.seen),result.turns.map(t=>t.id));
+  assert.deepEqual(result.turns.map(t=>t.prompt).sort(),['手机','电脑','继续','手机再次输入'].sort());
   await assert.rejects(remove(id,a.version),{code:'VERSION_CONFLICT'});
   const latest=result.threads[0].version;
   assert.ok((await remove(id,latest)).removed);
@@ -92,10 +95,14 @@ test('general context is bounded to two consecutive general replies and never in
 });
 
 test('retained history is bounded per account and thread, including the export',async t=>{
-  const {append,read,service}=await fixture(t);
+  const {append,read,service,db}=await fixture(t);
   let id;
   for(let i=1;i<=41;i++)await append(id=crypto.randomUUID(),say('对话'+i,i),true);
+  const evicted=say('过期首轮');
+  await append(id,evicted);
   for(let i=42;i<=101;i++)await append(id,say('问题'+i,i));
+  await assert.rejects(append(id,evicted),{code:'VERSION_CONFLICT'});
+  assert.equal(await db.prepare('SELECT payload FROM jarvis_turns WHERE turn_id=?').bind(evicted.id).first('payload'),null);
   const latest=await read();
   assert.equal(latest.threads.length,40);
   assert.equal(latest.turns.length,60);

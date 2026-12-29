@@ -118,13 +118,21 @@ try {
   assert.equal(await modal(admin).getByText(q,{exact:true}).count(),0);
   assert.equal(await btn(admin,q).count(),0);
   await admin.close();
+  // Keep the first device busy so it cannot have read the other device's new round.
+  await input.fill('最近的图文有哪些？');
   await box(other).fill('最近的训练有哪些？');
   await btn(other,'执行指令').click();
   await remote.locator('.chat-turn').nth(2).waitFor();
   await synced(other);
   await m.bringToFront();
   await m.evaluate(()=>window.dispatchEvent(new Event('focus')));
-  await turns.nth(2).waitFor();
+  assert.equal(await input.inputValue(),'最近的图文有哪些？');
+  await btn(m,'执行指令').click();
+  await p.locator('.chat-main').getByText(/另一台设备有新消息/).waitFor();
+  assert.ok(await p.locator('.chat-thread button[aria-label^="删除对话"]').first().isDisabled());
+  await p.locator('.chat-main').getByText('重新同步',{exact:true}).click();
+  await turns.nth(3).waitFor();
+  assert.equal(await turns.nth(2).locator('.chat-prompt').innerText(),'最近的训练有哪些？');
   await screenshot(m,'synced');
   await start();
   await submit('收藏第二个');
@@ -137,7 +145,7 @@ try {
   const history=p.getByRole('complementary');
   assert.equal(await history.locator('.chat-thread').count(),baseline+2);
   await btn(history,q).click();
-  await turns.nth(2).waitFor();
+  await turns.nth(3).waitFor();
   await m.reload();
   await open(m);
   await turns.first().waitFor();
@@ -162,6 +170,17 @@ try {
   await other.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await remote.locator('.chat-welcome').waitFor();
   assert.equal(await btn(other,q).count(),0);
+  // A denial on the next poll must remove loaded history even while the user is typing.
+  await btn(remote,'最近三条视频').click();
+  await remote.locator('.chat-turn').first().waitFor();
+  await box(other).fill('尚未发送');
+  await other.route('**/api/v1/jarvis/history',async route=>{
+    const req=route.request();
+    await route.fulfill({status:403,headers:{'X-Kapok-Actor':req.headers()['x-kapok-actor']},
+      json:{error:{code:'FORBIDDEN',message:'账号已暂停',retryable:false},requestId:'test'}});
+  });
+  await other.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await remote.waitFor({state:'hidden'});
   await other.close();
   await m.reload();await open(m);await toggle();
   assert.equal(await history.locator('.chat-thread').count(),baseline+1);

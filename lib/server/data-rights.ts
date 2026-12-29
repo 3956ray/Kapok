@@ -153,7 +153,7 @@ export function createDataRightsService({ db, clock, me, activeMember, operation
             owned(`SELECT h.id AS threadId,t.created_at AS createdAt,t.payload
                 FROM jarvis_threads h JOIN owner o ON o.id=h.owner_id JOIN jarvis_turns t ON t.thread_id=h.id
                 JOIN memberships m ON m.user_id=o.id AND m.team_id=h.team_id AND m.status='active'
-                WHERE h.removed=0 ORDER BY t.seq`),
+                WHERE h.removed=0 AND t.payload IS NOT NULL ORDER BY t.seq`),
         ]);
         const profile = result[0].results[0] as PersonalExport['profile'] | undefined;
         if (!profile) throw new DomainError('FORBIDDEN', '账号状态已变化，请重新确认。', 403);

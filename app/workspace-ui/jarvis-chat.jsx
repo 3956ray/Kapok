@@ -38,7 +38,7 @@ export function useConversations(ctx) {
   }
   async function sync(id,background=false) {
     const old=current.current;
-    if(background && (hold.current||old.loading||old.saving||old.warning||read.current))return;
+    if(background && (old.loading||old.saving||old.warning||read.current))return;
     read.current?.abort();
     const task=new AbortController();
     read.current=task;
@@ -77,7 +77,7 @@ export function useConversations(ctx) {
   const refresh=useRef(null);
   useEffect(()=>{
     refresh.current=()=>{
-      if(!document.hidden && !confirm)void sync(current.current.id,true);
+      if(!document.hidden)void sync(current.current.id,true);
     };
   });
   useEffect(()=>{
@@ -106,10 +106,14 @@ export function useConversations(ctx) {
     work.then(()=>{
       const now=current.current;
       if(!mounted.current || old.id!==now.id || now.turns.at(-1)?.id!==turn.id)return;
-      const {version,time}=box.receipt;
-      const summary={id:old.id,title:now.turns[0].prompt.slice(0,60),updated:time,version};
-      // Keep the previous read version until the next poll to pick up concurrent replies.
-      commit({saving:false,threads:[summary,...now.threads.filter(t=>t.id!==old.id)].slice(0,MAX_THREADS)});
+      const {version,time,seen}=box.receipt;
+      // A write receipt can include previously unseen messages from another device.
+      // Never authorize a deletion at that revision until the local transcript matches it.
+      const unseen=JSON.stringify(now.turns.map(t=>t.id))!==seen;
+      const summary={id:old.id,title:now.turns[0].prompt.slice(0,60),updated:time,version,unseen};
+      commit({saving:false,version:unseen?now.version:version,
+        threads:[summary,...now.threads.filter(t=>t.id!==old.id)].slice(0,MAX_THREADS),
+        warning:unseen?'另一台设备有新消息，请同步后查看。':''});
     },error=>commit({saving:false,warning:error.code==='VERSION_CONFLICT'?
       '对话已在其他设备删除，本轮未保存。':'对话未同步，请检查网络后重试。'}));
   }
@@ -121,7 +125,7 @@ export function useConversations(ctx) {
   }
   async function remove(id) {
     const thread=state.threads.find(t=>t.id===id);
-    if(!thread||ctx.signal.aborted)return;
+    if(!thread||thread.unseen||ctx.signal.aborted)return;
     read.current?.abort();
     commit({saving:true});
     try {
@@ -166,7 +170,7 @@ export function HistoryPanel({chat,disabled:busy}) {
     {chat.warning&&<p role="status">{chat.warning} <button disabled={chat.loading||chat.saving} onClick={chat.retry}>重新同步</button></p>}
     <div className="chat-thread-list">
       {!chat.loading&&!chat.warning&&!chat.threads.length&&<p>发送第一条消息后，对话会保留在这里。</p>}
-      {chat.threads.map(({id,title,updated},i)=>{
+      {chat.threads.map(({id,title,updated,unseen},i)=>{
         const label=dayName(updated);
         return <div key={id}>
           {(!i||label!==dayName(chat.threads[i-1].updated))&&<h4>{label}</h4>}
@@ -178,7 +182,7 @@ export function HistoryPanel({chat,disabled:busy}) {
             <button disabled={disabled} aria-current={chat.id===id?'true':undefined} onClick={()=>chat.choose(id)} title={title}>
               <MessageSquare size={14}/><span>{title}</span>
             </button>
-            <button disabled={disabled} aria-label={'删除对话 '+title} onClick={()=>chat.setConfirm(id)}><Trash2 size={15}/></button>
+            <button disabled={disabled||unseen} aria-label={'删除对话 '+title} onClick={()=>chat.setConfirm(id)}><Trash2 size={15}/></button>
           </div>}
         </div>;
       })}

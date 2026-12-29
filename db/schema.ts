@@ -450,8 +450,8 @@ export const jarvisTurns = sqliteTable('jarvis_turns', {
   seq:integer('seq').primaryKey({autoIncrement:true}),
   threadId:text('thread_id').notNull().references(()=>jarvisThreads.id),
   turnId:text('turn_id').notNull(),
-  payload:text('payload').notNull(),
+  payload:text('payload'),
   createdAt:integer('created_at').notNull(),
 }, t=>[uniqueIndex('jarvis_turn_once').on(t.threadId,t.turnId),
-  index('jarvis_turn_order').on(t.threadId,t.seq),
-  check('jarvis_payload',sql`json_valid(${t.payload}) AND length(${t.payload})<=20000`)]);
+  index('jarvis_turn_order').on(t.threadId,t.seq).where(sql`${t.payload} IS NOT NULL`),
+  check('jarvis_payload',sql`${t.payload} IS NULL OR (json_valid(${t.payload}) AND length(${t.payload})<=20000)`)]);
