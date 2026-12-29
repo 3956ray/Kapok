@@ -16,6 +16,8 @@ const deploy = deployPath ? JSON.parse(readFileSync(deployPath, "utf8")) as {
 } : null;
 
 if (deployPath && (!deploy || !/^[a-z0-9-]{1,63}$/.test(deploy.worker) ||
+    (deploy.jarvisWorker !== undefined && (typeof deploy.jarvisWorker !== 'string' ||
+      !/^[a-z0-9-]{1,63}$/.test(deploy.jarvisWorker) || deploy.jarvisWorker === deploy.worker)) ||
     !/^[a-f0-9]{32}$/.test(deploy.accountId) ||
     !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(deploy.host) ||
     !/^[a-zA-Z0-9_-]{1,64}$/.test(deploy.databaseName) ||
@@ -35,7 +37,10 @@ const host = deploy?.host ?? "kapok.test";
 export const stagingWorkerConfig = {
   name: deploy?.worker ?? "kapok-local",
   main: "./build/staging-worker.ts",
-  ...(deploy?.jarvisWorker ? { services: [{ binding: "JARVIS", service: deploy.jarvisWorker }] } : {}),
+  ...(deploy?.jarvisWorker ? {
+    services: [{ binding: "JARVIS", service: deploy.jarvisWorker }],
+    ratelimits: [{ name: "JARVIS_LIMIT", namespace_id: "262912", simple: { limit: 20, period: 60 } }],
+  } : {}),
   ...(deploy ? { account_id: deploy.accountId } : {}),
   compatibility_date: "2026-05-22",
   compatibility_flags: ["nodejs_compat"],

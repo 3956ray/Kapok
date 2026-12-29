@@ -223,7 +223,8 @@ export function Jarvis({close,previous,rememberResults}) {
         <button className="btn primary" disabled={busy||!draft.title.trim()||!draft.body.trim()} onClick={()=>perform(()=>saveDraft(draft,true))}>发布到队内动态</button>
       </div>
     </div> : <>
-      {mode==='web' && <p className="jarvis-help">只输入公开关键词。点击搜索后会发送给联网服务，不附带队内资料。</p>}
+      {mode==='web' && <p className="jarvis-help">只输入公开关键词。点击搜索后将发送给外部搜索服务，不附带队内资料。</p>}
+      {mode==='draft' && <p className="jarvis-help">语音停止后交给 Cloudflare 转写。点「整理成复盘」生成草稿，核对后再发布。</p>}
       <form className="command-input" onSubmit={e=>{e.preventDefault();submitAction();}}>
         {mode==='team'?<Search size={18}/>:mode==='web'?<Globe size={18}/>:null}
         {mode==='draft'?<textarea ref={input} rows={5} maxLength={5000} placeholder="说说训练中发生了什么，或写下你的想法…" aria-label="复盘原文"
@@ -277,7 +278,7 @@ export function Jarvis({close,previous,rememberResults}) {
           {!!results.length && <button disabled={busy} onClick={()=>{remember();change('');input.current?.focus();}}>接着说</button>}
           <button disabled={busy} onClick={()=>perform(lookup)}>智能检索</button>
         </div>}
-        {!value && <p className="jarvis-help">{previous.length?'可以说「收藏第二个」或「打开第一条」。':'按 ↑ ↓ 选择，回车打开。也可以用语音输入。'}</p>}
+        {!value && <p className="jarvis-help">{previous.length?'可以说「收藏第二个」或「打开第一条」。':'按 ↑ ↓ 选择，回车打开。录音停止后由 Cloudflare 转写。'}</p>}
       </>}
     </>}
     {busy&&<p role="status">正在处理…</p>}

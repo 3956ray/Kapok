@@ -40,6 +40,8 @@ node --test tests/integration/jarvis.test.mjs tests/integration/reflections.test
 
 默认不提供 Worker 绑定。文字搜索、已有记录操作、保留原文和人工编辑保持可用。独立服务的 build 仅做 dry-run。发布须按项目部署流程另行授权。
 
-- 测试环境先构建并核对独立 Worker，保持 `workers_dev` 与 `preview_urls` 关闭，无公开路由，使用同一 Cloudflare 账号的 AI 绑定。联网需单独配置 Worker secret `TAVILY_API_KEY`，不写入部署清单。语音及模型只发送单次输入，网页检索仅发公开词。上线前核定用量预算与限流，检查日志中没有正文或音频。
+- 测试环境先构建并核对独立 Worker，保持 `workers_dev` 与 `preview_urls` 关闭，无公开路由，使用同一 Cloudflare 账号的 AI 绑定。文字用 Workers AI 的 Llama 3.3 70B，语音用 [Whisper Large V3 Turbo](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/)。模型与语音仅发送单次输入。转写和生成可能出错，核对原意后再发布。
+- 联网默认调用 [Parallel MCP](https://parallel.ai/mcp) 的只读 `web_search`，仅发送用户提交的公开检索词。免密钥模式有上限，超限回到站内搜索或稍后重试。可通过私有服务的 `PARALLEL_API_KEY` 提高额度，若配置了 `TAVILY_API_KEY` 则仅使用 Tavily。请求失败不切换提供商。密钥不要写进清单。日志不记录正文、音频或上游响应。
+- 主站通过 [Cloudflare Rate Limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) 按账号对四项外部请求合并限流，每个边缘机房约每分钟 20 次。此限制不影响站内检索，不是全局费用上限。
 - 主应用受限部署清单可设置 `jarvisWorker` 为已部署的独立 Worker 名称。重新构建后核实 `JARVIS` 服务绑定。分别实测模型结构化输出、语音、外搜、未授权、超时、撤权、同键重试，再按 Pstack KPK-V08 / J06 判定。合成用例不能代替真实模型、正式站与实机网络的验收。
 - 解除 `jarvisWorker` 并重新构建主应用即可停用智能服务。回退整个入口使用上一个已验主应用版本。无新增迁移。已由成员明确发布的记录沿用现有撤回和分享规则。

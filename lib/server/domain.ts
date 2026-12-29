@@ -54,11 +54,11 @@ export function assertGuard(db: D1Database, opId: string, phase: string, predica
 type OperationRow = { id: string; input_hash: string; status: string; result_json: string | null };
 export type StoredResult = { partNumber?: number; etag?: string; digest?: string; id?: string; videoId?: string; requestHash?: string; sourceKind?: string; sourceId?: string; timestampSec?: number | null; userId?: string; membershipId?: string; returnTo?: string; inviteId?: string; expiresAt?: string; membershipEpoch?: number; topicOutcomes?: TopicAddOutcome[]; learningAssociation?: LearningAssociation };
 import { createJarvis } from './jarvis.ts';
-export type ServiceOptions = { db: D1Database; jarvis?: Fetcher; bucket?: R2Bucket; clock?: () => Date; bootstrapSiteUserId?: string; accessInitialAdminEmail?: string; mediaPolicy?: MediaPolicy; learningPolicy?: LearningPolicy; topicPolicy?: TopicPolicy };
+export type ServiceOptions = { db: D1Database; jarvis?: Fetcher; jarvisLimit?: RateLimit; bucket?: R2Bucket; clock?: () => Date; bootstrapSiteUserId?: string; accessInitialAdminEmail?: string; mediaPolicy?: MediaPolicy; learningPolicy?: LearningPolicy; topicPolicy?: TopicPolicy };
 
 const systemClock = () => new Date();
 
-export function createService({ db, jarvis, bucket, clock = systemClock, bootstrapSiteUserId, accessInitialAdminEmail, mediaPolicy, learningPolicy, topicPolicy }: ServiceOptions) {
+export function createService({ db, jarvis, jarvisLimit, bucket, clock = systemClock, bootstrapSiteUserId, accessInitialAdminEmail, mediaPolicy, learningPolicy, topicPolicy }: ServiceOptions) {
   const statement = (sql: string, ...values: unknown[]) => db.prepare(sql).bind(...values);
   type AccountRow = Record<string, string | number | null>;
   function accountStatement(current: Principal) {
@@ -386,7 +386,7 @@ export function createService({ db, jarvis, bucket, clock = systemClock, bootstr
   const businessAccount = (p: Principal | null) => p?.provider === 'access' ? activeMember(p) : me(p);
   const reflections = createReflectionService({ db, clock, activeMember, me: businessAccount, operation });
   const { attemptLearningInclusion, ...topics } = createTopicCollections({ db, clock, activeMember, operation, topicPolicy });
-  return { jarvis: createJarvis({db,activeMember},jarvis), readVideoCover: (source: string | null) => videoCover(bucket, source), me, getAccount, getBootstrap, bootstrap, join, updateProfile, getProfileAvatar, createInvite, activeMember, ...reflections,
+  return { jarvis: createJarvis({db,activeMember},jarvis,jarvisLimit), readVideoCover: (source: string | null) => videoCover(bucket, source), me, getAccount, getBootstrap, bootstrap, join, updateProfile, getProfileAvatar, createInvite, activeMember, ...reflections,
     ...createReflectionImages({db,bucket,activeMember,clock,operation}),
     ...createDataRightsService({ db, clock, activeMember, me: businessAccount, operation }),
     ...topics, ...createTeamBulletin({db,activeMember,operation}),

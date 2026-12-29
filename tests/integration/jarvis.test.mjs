@@ -56,6 +56,21 @@ test('Jarvis returns evidence from the correct video and only active time commen
   assert.deepEqual((await find()).map(r=>[r.video,r.at]),[[v.id,175]]);
 });
 
+test('remote calls share a per-member allowance and leave local search usable',async t=>{
+  const {db,ids}=await fixture(t);
+  const keys=[];
+  const service=createService({db,
+    jarvisLimit:{async limit({key}) { keys.push(key); return {success:false}; }},
+    jarvis:{async fetch(){assert.fail('must not reach the assistant');}}
+  });
+  await assert.rejects(service.jarvis(outsider,'web',{input:'term'}));
+  await assert.rejects(service.jarvis(member,'unknown',{input:'term'}));
+  for(const task of ['web','keywords','draft','transcribe'])
+    await assert.rejects(service.jarvis(member,task,{input:'YQ=='}),{status:429});
+  assert.ok(Array.isArray(await service.jarvis(member,'search',{terms:[['换防']]})));
+  assert.deepEqual(keys,Array(4).fill(ids.member));
+});
+
 test('Jarvis HTTP requires bound actor, forwards only input, rechecks membership after remote work',async t=>{
   const {db,ids}=await fixture(t);
   let calls=0;

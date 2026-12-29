@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {runTask} from './tasks.mjs';
 import worker from './worker.mjs';
+import {parallelResults, webSearch} from './search.mjs';
 
 test('model output is data only, with no actor, publish instruction or tool',async()=>{
   const data={title:'耐心出盘',body:'我认为需要耐心倒盘。',category:'战术判断'};
@@ -27,6 +28,41 @@ test('external references are deduplicated https links and plain excerpts only',
   assert.deepEqual(out,{sources:[{title:'T',url:'https://example.com/',excerpt:'X'.repeat(220)}]});
 });
 
+test('rejects ungrounded keywords, non-speech and bad draft titles',async()=>{
+  const input='今天练习破联防，先耐心倒盘。';
+  for(const title of ['Why','，']) {
+    const draft=await runTask('draft',input,{generate:()=>({title,category:'战术判断',body:input})});
+    assert.equal(draft.title,'今天练习破联防');
+  }
+  const terms=keywords=>runTask('keywords',input,{generate:()=>({keywords})});
+  await assert.rejects(terms(['长传']));
+  assert.deepEqual(await terms(['破联防','长传','破联防']),{keywords:['破联防']});
+  for(const text of ['...','请点赞订阅转发打赏'])
+    await assert.rejects(runTask('transcribe','audio',{transcribe:()=>({text})}));
+});
+
+test('search accepts JSON and event streams, only sends the submitted query and never follows redirects',async()=>{
+  const query='WFDF rules';
+  const payload=JSON.stringify({results:[{url:'https://example.com',title:'Rules',excerpts:['## Rules','of Ultimate']}]});
+  const message=JSON.stringify({id:1,result:{content:[{type:'text',text:payload}]}});
+  const expected={results:[{url:'https://example.com',title:'Rules',content:'Rules of Ultimate'}]};
+  assert.deepEqual(parallelResults(message),expected);
+  assert.deepEqual(await webSearch(query,{secret:'private'},async (url,init)=>{
+    assert.equal(url,'https://mcp.parallel.ai/mcp');
+    assert.equal(init.redirect,'manual');
+    assert.equal(init.headers['x-api-key'],undefined);
+    assert.deepEqual(JSON.parse(init.body).params,{name:'web_search',arguments:{objective:query,search_queries:[query]}});
+    return new Response(': ping\r\n\r\nevent: message\r\ndata: '+message+'\r\n\r\n');
+  }),expected);
+  for(const bad of ['{}','{"id":1,"error":{}}','{"id":1,"result":{"isError":true}}','data: not JSON'])
+    assert.throws(()=>parallelResults(bad));
+  for(const env of [{},{TAVILY_API_KEY:'example'}]){
+    const urls=[];
+    await assert.rejects(webSearch(query,env,async url=>{urls.push(url);return Response.redirect('https://example.com');}));
+    assert.deepEqual(urls,[env.TAVILY_API_KEY?'https://api.tavily.com/search':'https://mcp.parallel.ai/mcp']);
+  }
+});
+
 test('installed AI SDK encodes a typed request for the binding and rejects malformed replies',async()=>{
   const input='换防时需要沟通。';
   const note={title:'换防',category:'团队配合',body:input};
@@ -44,7 +80,7 @@ test('installed AI SDK encodes a typed request for the binding and rejects malfo
   assert.deepEqual(await (await invoke('keywords',{keywords:['换防']})).json(),{keywords:['换防']});
   assert.deepEqual(await (await invoke('transcribe')).json(),{text:input});
   assert.equal(calls.at(-1).body.audio,'YQ==');
-  assert.equal((await invoke('web')).status,503);
+  assert.equal(calls.at(-1).body.vad_filter,true);
   assert.equal((await invoke('publish')).status,502);
   assert.equal(calls.length,4);
 });

@@ -1,6 +1,7 @@
 import { createAI } from 'agents/models/ai-sdk';
 import { generateText, Output } from 'ai';
 import { runTask } from './tasks.mjs';
+import { webSearch } from './search.mjs';
 
 // Service binding only. This worker has no access to team storage or mutation tools.
 const worker = {
@@ -11,32 +12,28 @@ const worker = {
       const { input } = await request.json();
       if (typeof input !== 'string' || !input.trim() || input.length > (task === 'transcribe' ? 4000000 : task === 'web' ? 200 : 5000))
         return new Response(null, {status:400});
-      if (task === 'web' && !env.TAVILY_API_KEY) return new Response(null, {status:503});
+      if (task==='transcribe' && !/^[A-Za-z0-9+/]+={0,2}$/.test(input)) return new Response(null,{status:400});
       const result = await runTask(task, input, {
         transcribe: audio => env.AI.run('@cf/openai/whisper-large-v3-turbo', {
-          audio, language:'zh', task:'transcribe', initial_prompt:'飞盘，Kapok，持盘，倒盘，联防，切入，复盘。'
+          audio, language:'zh', task:'transcribe', vad_filter:true, condition_on_previous_text:false,
+          hallucination_silence_threshold:1, initial_prompt:'以下是简体中文的飞盘队训练复盘。注意破联防，耐心倒盘，及时沟通。'
         }),
         generate: async ({schema, system, prompt}) => {
           const ai = createAI({binding:env.AI});
           const { output } = await generateText({
             model:ai(env.TEXT_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast'),
-            system, prompt, output:Output.object({schema}), maxRetries:0,
+            system, prompt, output:Output.object({schema}), maxRetries:0, temperature:0,
             abortSignal:AbortSignal.timeout(15000)
           });
           return output;
         },
-        search: async query => {
-          const response = await fetch('https://api.tavily.com/search', {
-            method:'POST', redirect:'error', signal:AbortSignal.timeout(8000),
-            headers:{'Authorization':'Bearer '+env.TAVILY_API_KEY,'Content-Type':'application/json'},
-            body: JSON.stringify({query, max_results:5, include_answer:false, include_raw_content:false})
-          });
-          if (!response.ok) throw Error('Search failed');
-          return response.json();
-        }
+        search: query => webSearch(query,env)
       });
       return Response.json(result,{headers:{'Cache-Control':'no-store'}});
-    } catch { return new Response(null, {status:502}); }
+    } catch {
+      // Never include prompts, recordings, search results or provider errors in failure responses.
+      return new Response(null,{status:502});
+    }
   }
 };
 export default worker;
