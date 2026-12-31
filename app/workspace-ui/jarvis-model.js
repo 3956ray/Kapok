@@ -36,7 +36,7 @@ export function recentRequest(raw) {
 
 export function requiresReview(body) {
   body=commandText(body);
-  return /不[^，。！？\n]{0,10}(?:发|公开|分享|同步|推送)|别|不要|不用|不想|暂缓|停止|仅限|私下|只给我|本人可见|再发|等我|确认|留着|先留|稍后|看完|先审|先看|先给我|看看|审核|检查|草稿|预览|私人|私密|自己可见|算了|等一下|等等|取消|改成|撤回|再说|[?？]/.test(body);
+  return /不[^，。！？\n]{0,10}(?:发|公开|分享|同步|推送)|别|不要|不用|不想|暂缓|停止|不对(?:[，,。！!\s]|$)|哦不对|说错了|还没核实|再想想|先放着|仅限|私下|只给我|本人可见|再发|等我|确认|留着|先留|稍后|看完|先审|先看|先给我|看看|审核|检查|草稿|预览|私人|私密|自己可见|算了|等一下|等等|取消|改成|撤回|再说|[?？]/.test(body);
 }
 
 export function parseRequest(raw) {
@@ -58,10 +58,14 @@ export function parseRequest(raw) {
     if(seq.length<=30 && seq.every(Boolean))return {action:'collect',indices:seq.map(v=>number(v[1])-1),subjects:seq.map(v=>v[2])};
     if (/^(?:这些|刚才的|上面这些|全部)(?:资料|内容|视频|结果)?$/.test(collect[1]))return {action:'collect',all:true,subject:collect[1]};
   }
+  // Resolve a trailing cancellation before the more general “把…收藏” form.
+  const remove=text.match(/^(?:把|将)(.+?)取消收藏[。！!]?$/);
   const save = text.match(/^(?:把|将)(.+?)(?:加入(?:我的)?收藏(?:夹)?|收藏(?:起来)?|收起来|存一下|存到收藏夹)[。！!]?$/);
-  const intent = save ? [text,'收藏',save[1]] : text.match(/^(取消收藏|收藏|打开|编辑|收集|加入收藏)\s*(.*)$/);
+  const intent = remove ? [text,'取消收藏',remove[1]] : save ? [text,'收藏',save[1]] : text.match(/^(取消收藏|收藏|打开|编辑|收集|加入收藏)\s*(.*)$/);
   if (intent && !/^(?:收藏夹|收藏的|收藏里)/.test(text)) {
     const target=intent[2].replace(/[。！!]+$/,'').replace(/^(?:一下|下)/,'').trim();
+    if((remove||save) && /(?:不$|别(?:再)?$|先别|不要|不再|不用|不必|还是|算了|取消|改成|改为|等等|[？?，,。])/.test(target))
+      return {action:'hold',message:'未更改收藏。请单独确认要收藏或取消收藏的内容。'};
     const index=target.match(ordinal);
     const action=({'取消收藏':'remove','收藏':'bookmark','收集':'bookmark','加入收藏':'bookmark','打开':'open','编辑':'edit'})[intent[1]];
     if (index) return {action,index:number(index[1])-1,subject:index[2]};

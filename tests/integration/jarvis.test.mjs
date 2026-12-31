@@ -106,6 +106,24 @@ test('training commands compose reads, date ordering and exactly one scoped book
   assert.equal(parseRequest('评论：帮我找最近三次训练然后收藏第一个视频').action,'comment');
 });
 
+test('long speech separates the session from the video, and a correction cannot turn into a save or publish',()=>{
+  const recent={kind:'training',count:3,mine:false,filter:''};
+  assert.deepEqual(parseRequest('请先查一下最近三次训练，按照训练日期从新到旧排好，然后把第二场训练里的第一个视频加到我的收藏里。'),
+    {action:'sequence',recent,session:1,index:0,subject:'视频'});
+  assert.deepEqual(parseRequest('帮我看看最近三次训练，按训练时间从新到旧排序，然后把第二个视频加入收藏，再告诉我结果。'),
+    {action:'sequence',recent,session:null,index:1,subject:'视频'});
+  assert.deepEqual(parseRequest('麻烦你帮我把第二个视频取消收藏。'),parseRequest('取消收藏第二个视频'));
+  for(const phrase of ['把这个视频先别收藏','把第二个视频暂时不收藏','把这个视频不收藏','把第二个视频先别取消收藏',
+    '先帮我看看最近三次训练，按日期从新到旧排好，然后把第二个视频收藏起来，哦不对我是想说第三个。']){
+    assert.equal(parseRequest(phrase).action,'hold',phrase);
+  }
+  for(const body of ['周六集合时间推迟半小时，哦不对，时间我还没跟教练核实。','下周在一号场训练哦不对时间还没定']){
+    assert.deepEqual(parseRequest('请你直接发到队内动态：'+body),{action:'draft',body});
+  }
+  assert.equal(parseRequest('写复盘：教练说把第二个视频收藏起来，我当时没听清，想下次再问。').action,'draft');
+  assert.equal(parseRequest('联网查一下极限飞盘比赛中破区域联防时持盘人如何利用横传调动防线').action,'web');
+});
+
 test('training video ordinals use visible clips in session order and fail closed when restored order changes',async t=>{
   const {service:s,db}=await fixture(t);
   const training=day=>s.saveTraining(admin,null,{title:'场次 '+day,description:'',date:'2026-09-'+day,status:'published'},'t'+day);
@@ -198,6 +216,10 @@ test('remote calls share a per-member allowance and leave local search usable',a
       assert.equal(parseRequest('联网查一下'+input).action,'withhold',input);
       await assert.rejects(service.jarvis(member,'web',{input}),{code:'INVALID_INPUT'});
     }
+  }
+  for(const input of ['我们最近三次训练里讨论最多的那个破联防办法','咱们上周六训练视频里那段没公开的战术','不公开的队伍战术简报']){
+    assert.equal(parseRequest('请你帮我联网搜一下'+input).action,'withhold',input);
+    await assert.rejects(service.jarvis(member,'web',{input}),{code:'INVALID_INPUT'});
   }
   assert.equal(parseRequest('联网查一下飞盘和极限飞盘有什么区别？').action,'web');
   await assert.rejects(service.jarvis(member,'unknown',{input:'term'}));
