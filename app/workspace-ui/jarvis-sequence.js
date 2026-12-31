@@ -12,6 +12,9 @@ const hold={action:'hold',message:'没有执行收藏。请核对训练范围和
 const unclear=new RegExp('^(?:在一次对话(?:当)?中)?(?:帮我)?做'+digit+'次训练$');
 
 export function trainingSequence(text) {
+  // Conflicting ordinal requests should not fall through to a title search.
+  if(/收藏/.test(text) && /第.{1,24}第/u.test(text) &&
+     /(?:不用|不要|先别|先不|暂不)(?:再)?收藏|别搞成|(?:都|一起)收藏/u.test(text))return hold;
   if(!/训练|视频|录像|影片/.test(text)||text.length>500)return null;
   const normalized=text.normalize('NFKC');
   // A dictated list such as “第1、2个” must never turn into video 12.

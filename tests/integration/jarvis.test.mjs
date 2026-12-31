@@ -114,10 +114,12 @@ test('long speech separates the session from the video, and a correction cannot 
     {action:'sequence',recent,session:null,index:1,subject:'视频'});
   assert.deepEqual(parseRequest('麻烦你帮我把第二个视频取消收藏。'),parseRequest('取消收藏第二个视频'));
   for(const phrase of ['把这个视频先别收藏','把第二个视频暂时不收藏','把这个视频不收藏','把第二个视频先别取消收藏',
+    '第一个视频我已经看过了，不用收藏，你把刚才列出来的第二个视频收藏起来就行。',
+    '我说的是上周第二场训练里的第一个视频，别搞成第一场训练里的第二个，帮我收藏一下。',
     '先帮我看看最近三次训练，按日期从新到旧排好，然后把第二个视频收藏起来，哦不对我是想说第三个。']){
     assert.equal(parseRequest(phrase).action,'hold',phrase);
   }
-  for(const body of ['周六集合时间推迟半小时，哦不对，时间我还没跟教练核实。','下周在一号场训练哦不对时间还没定']){
+  for(const body of ['周六集合时间推迟半小时，哦不对，时间我还没跟教练核实。','下周在一号场训练哦不对时间还没定','下周在一号场训练，不对我还没跟教练核实']){
     assert.deepEqual(parseRequest('请你直接发到队内动态：'+body),{action:'draft',body});
   }
   assert.equal(parseRequest('写复盘：教练说把第二个视频收藏起来，我当时没听清，想下次再问。').action,'draft');
@@ -217,7 +219,8 @@ test('remote calls share a per-member allowance and leave local search usable',a
       await assert.rejects(service.jarvis(member,'web',{input}),{code:'INVALID_INPUT'});
     }
   }
-  for(const input of ['我们最近三次训练里讨论最多的那个破联防办法','咱们上周六训练视频里那段没公开的战术','不公开的队伍战术简报']){
+  for(const input of ['我们最近三次训练里讨论最多的那个破联防办法','咱们上周六训练视频里那段没公开的战术','不公开的队伍战术简报',
+    '我们上周六训练的视频里那段不允许公开的战术','我们上周六训练的视频里那段严禁外传的战术','严禁外传的战术材料','不允许公开的队伍安排']){
     assert.equal(parseRequest('请你帮我联网搜一下'+input).action,'withhold',input);
     await assert.rejects(service.jarvis(member,'web',{input}),{code:'INVALID_INPUT'});
   }
