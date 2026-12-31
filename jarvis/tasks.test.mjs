@@ -75,6 +75,18 @@ test('search accepts JSON and event streams, only sends the submitted query and 
   }
 });
 
+test('indirect suggestions must be verbatim, cannot report a successful action or provide a destination',async()=>{
+  const input='我打算在这篇复盘下面留一句，今天没有及时沟通。';
+  const suggest=(reply,extra={})=>runTask('interpret',input,{generate:()=>({
+    mode:'comment_preview',kind:'reflection',keywords:[],reply,...extra,
+  })});
+  assert.deepEqual(await suggest('今天没有及时沟通'),{mode:'comment_preview',kind:'all',keywords:[],reply:'今天没有及时沟通'});
+  assert.equal((await suggest('今天及时沟通')).reply,'');
+  assert.equal((await suggest(input)).reply,'');
+  await assert.rejects(suggest('今天没有及时沟通',{target:'injected'}));
+  assert.equal((await suggest('已经帮你发布评论',{mode:'general'})).reply,'');
+});
+
 test('only conversation interpretation uses the supplied general context',async()=>{
   const context=[{question:'什么是联防',reply:'以区域为单位的防守'}];
   const result=await runTask('interpret','再举个例子',{context,generate:({prompt})=>{
