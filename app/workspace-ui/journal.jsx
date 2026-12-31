@@ -700,7 +700,7 @@ export function NoteDetail({ n, backControl, collectionNav }) {
         </NavLink>
       )}
       {collectionNav}
-      {n.scope === 'team' && <DiscussionPanel kind="reflection" id={n.id} />}
+      {n.scope === 'team' && <DiscussionPanel kind="reflection" id={n.id} title={title} />}
     </div>
   );
 }

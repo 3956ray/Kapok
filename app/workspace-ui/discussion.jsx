@@ -78,13 +78,27 @@ function DiscussionResource({ item, mediaKey, ...media }) {
 
 function DiscussionThread({ item, sources, view, reload, selected, mediaKey, measure, capture, play }) {
   const duration = measure?.duration;
-  const { db, ctx, notify } = useData();
+  const { db, ctx, notify, discussion: discussionRef } = useData();
   const people = useRoster();
   const reader = isReaderDiscussion(item.kind);
   const readOnly = item.kind === 'training' && item.status !== 'published';
   const catalogReady = !!view, sharesError = view?.error?.message;
   const comments = view?.rows ?? [];
   const [replyId, selectReply] = useState(null);
+  // Jarvis may only use the active, permission-checked discussion, including
+  // the current media and the selected reply target. Never use a chat URL.
+  useLayoutEffect(() => {
+    if (!view || sharesError || view.ctx !== ctx) return;
+    const linked = comments.find(row => row.id === (replyId ?? selected) && row.status === 'active');
+    const active = {
+      title: item.selectedVideo?.title || item.title, kind: item.kind, videoId: item.selectedVideo?.id,
+      source: sources[0], expected: view.expected, readOnly, measure, reload,
+      version: item.publishedVersion, media: item.video?.url || mediaKey,
+      linked: linked && (!linked.root || reader || comments.some(row => row.id === linked.root && row.status === 'active')) ? linked : null,
+    };
+    discussionRef.current = active;
+    return () => { if (discussionRef.current === active) discussionRef.current = null; };
+  });
   const reply=comments.find(c=>c.id===replyId && c.status==='active');
   const destination = reply?.source ?? sources[0];
   const canReference = destination.kind !== 'training' && Boolean(mediaKey);

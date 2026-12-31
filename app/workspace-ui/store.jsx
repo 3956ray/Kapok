@@ -80,6 +80,7 @@ function Verified({actorId,logoutHref,initial,session,logout,children}) {
   const [storageError,setStorageError] = useState(false);
   const currentDrafts = useRef(drafts);
   const reader = useRef(null);
+  const discussion = useRef(null);
   const pendingDraftKeys = useRef(new Set());
   useEffect(() => {
     function sync(event) {
@@ -206,7 +207,7 @@ function Verified({actorId,logoutHref,initial,session,logout,children}) {
     setExtra(prev=>({...prev,[field]:[...prev[field],name]})); return name;
   }
   async function remove(action,item) {await action(ctx,item);await refresh();}
-  return <Store.Provider value={{...data,db,setDb,ctx,reader,logout,notify,toast,categoryNames,noteCategoryNames,
+  return <Store.Provider value={{...data,db,setDb,ctx,reader,discussion,logout,notify,toast,categoryNames,noteCategoryNames,
     addCategory:name=>register('category',name,categoryNames,newTrainingCategory),
     addNoteCategory:name=>register('note',name,noteCategoryNames,noteCategoryName),
     refreshShares:refresh,sharesError,catalogReady:true,storageError,allComments:data.allComments ?? [],

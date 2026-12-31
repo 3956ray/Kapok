@@ -11,6 +11,9 @@ import { catalog, recentLabels, requiresReview, ensureBookmark, followsTeamSearc
 
 import { ChatTools, HistoryPanel, PublicSources, useConversations } from './jarvis-chat';
 import { previousGeneral, sameOrder } from './jarvis-history.js';
+import { trainingVideo, videoOrder, sameVideos } from './jarvis-sequence.js';
+import { conversationPreview, sendConversation } from './jarvis-discussion.js';
+import { suggestedComment } from './jarvis-spoken.js';
 
 const pages = [
   ['训练室','/trainings'],['成长记录','/growth'],['队内动态','/activity'],['队伍成员','/members'],
@@ -29,7 +32,7 @@ export function Jarvis({close}) {
 }
 
 function Conversation({close,chat}) {
-  const {db, ctx, setDb, notify, noteCategoryNames, reader} = useData();
+  const {db, ctx, setDb, notify, noteCategoryNames, reader, discussion} = useData();
   const {go,pathname}=useNav();
   const [mode,setMode]=useState('team');
   const [value,setValue]=useState('');
@@ -42,6 +45,7 @@ function Conversation({close,chat}) {
   const [previous,setPrevious]=useState([]);
   const [sending,setSending]=useState('');
   const [draft,setDraft]=useState(null);
+  const [review,setReview]=useState(null);
   const [active,setActive]=useState(0);
   const [selection,setSelection]=useState([]);
   const [removal,setRemoval]=useState(null);
@@ -59,7 +63,7 @@ function Conversation({close,chat}) {
       input.current.style.height='auto';
       input.current.style.height=Math.min(input.current.scrollHeight,116)+'px';
     }
-  },[value,mode,draft]);
+  },[value,mode,draft,review]);
   const searchTurn=chat.turns.findLast(turn=>turn.kind!=='receipt');
   const sensitive=useRef(null);
   useEffect(()=>ctx.subscribe(()=>{
@@ -79,7 +83,7 @@ function Conversation({close,chat}) {
       if(job.signal.aborted)return;
       const all=raw.map(resultEntry);
       const rows=recent?all:order.map(to=>all.find(row=>row.to===to)).filter(Boolean);
-      if(!sameOrder(order,rows))return;
+      if(!sameOrder(order,rows) || (recent?.kind==='training'&&!sameVideos(searchTurn.videoOrder,rows)))return;
       setRestored({id,rows});setPrevious(rows);
     }).catch(()=>{ /* Stale sources stay collapsed. */ });
     return ()=>job.abort();
@@ -95,13 +99,15 @@ function Conversation({close,chat}) {
   const {saved,savedCollections}=db;
   const current=capture || entries.find(e=>e.to===pathname);
   const request=useMemo(()=>parseRequest(value),[value]);
+  const trainingBookmark=request.action==='sequence'||(request.action==='bookmark' && (request.session!=null ||
+    (request.index!=null && request.subject==='视频' && searchTurn?.recent?.kind==='training')));
   const query=request.query ?? '';
   const words=useMemo(()=>keywords(query),[query]);
   const recent=request.recent;
   const remote=extended?.value===value?extended:null;
   const results=useMemo(()=>{
     if(!value.trim()||mode!=='team'||!['search','open','bookmark','remove','edit'].includes(request.action)) return [];
-    if(request.current || request.index!=null) return [resolveTarget(request,current,previous,[])].filter(Boolean);
+    if(request.current || request.index!=null || request.session!=null) return [resolveTarget(request,current,previous,[])].filter(Boolean);
     if(recent || remote?.exact) return remote?.rows || [];
     const local=localMatches(entries,query,remote?.terms || words);
     const byPath=new Map(local.map(r=>[r.to,r]));
@@ -143,7 +149,7 @@ function Conversation({close,chat}) {
   function change(next) {
     clearTimeout(previewTimer.current);
     pending.current=null;selectedByKey.current=false;
-    setValue(next);setExtended(null);setSelection([]);setActive(0);setError('');setRemoval(null);
+    setValue(next);setExtended(null);setSelection([]);setActive(0);setError('');setRemoval(null);setReview(null);
   }
   function changeMode(next) {
     if(next===mode || (mode==='draft'&&!mayDiscard()))return;
@@ -167,7 +173,8 @@ function Conversation({close,chat}) {
   }
   function remember(rows=results) {
     // Remember locators, never the previous result text or snippets.
-    setPrevious(rows.map(({to,ref,at,own,edit,genre,tag})=>({to,ref,at,own,edit,
+    setPrevious(rows.map(({to,ref,at,own,edit,genre,tag,clips})=>({to,ref,at,own,edit,
+      clips:clips?.map(({to,ref,genre})=>({to,ref,genre})),
       genre:genre||(tag==='视频'?'video':tag==='图文'?'article':undefined)})));
   }
   function choose(row,action,signal) {
@@ -197,7 +204,7 @@ function Conversation({close,chat}) {
     const {prompt=value,general,answer,recent,terms}=options;
     if(general) chat.append({kind:'general',prompt,reply:general});
     else chat.append({kind:'team',prompt,rows,count:rows.length,recent,terms:recent?undefined:(terms||words),
-      order:rows.map(row=>row.to),answer});
+      order:rows.map(row=>row.to),videoOrder:recent?.kind==='training'?videoOrder(rows):undefined,answer});
     setRestored(null);remember(rows);change('');
     requestAnimationFrame(()=>input.current?.focus());
   }
@@ -207,6 +214,9 @@ function Conversation({close,chat}) {
     const context=previousGeneral(chat.turns);
     const plan=await ctx.ask('interpret',context.length?{input,context}:{input},signal);
     if(signal.aborted)return;
+    if(plan.mode==='comment_preview'||plan.mode==='reply_preview') {
+      setError('想要留言，请打开对应内容后输入「评论」加正文。');return;
+    }
     if(plan.mode==='draft') {switchMode('draft',input);return;}
     if(plan.mode==='recent' && /最近|最新|刚|更新|新上|新传|发布|上传|列出|有哪些/.test(input)) {
       const list={kind:plan.kind,mine:/我(?:的|发|上传|最近)/.test(input),count:10,filter:''};
@@ -258,7 +268,7 @@ function Conversation({close,chat}) {
     const data=asking?{rows:await freshBookmarks(ctx,{saved,savedCollections},query,words,signal)}:
       canRead?await readTeam(signal):null;
     if(signal.aborted)return;
-    if(recent) return show(data.rows,{recent});
+    if(recent) return show(data.rows,{recent,answer:request.assumed?'我先按查询最近的训练档案理解，没有创建训练。':undefined});
     const local=localMatches(entries,query,words);
     const found=Array.from(new Map([...local,...(data?.rows||[])].map(row=>[row.to,row])).values());
     if(found.length) return show(found);
@@ -312,9 +322,50 @@ function Conversation({close,chat}) {
       visit('/notes/'+saved.id);
     })();
   }
+  function previewDiscussion(intent) {
+    const active=discussion.current;
+    const next=conversationPreview(intent,active,capture);
+    if(next.at!=null && !active.measure?.duration)active.measure?.read(true);
+    setReview(next);
+  }
+  async function sendReviewed(signal) {
+    const reply=await sendConversation(ctx,review,discussion.current,capture);
+    if(signal.aborted)return;
+    chat.append({kind:'receipt',prompt:review.label,reply});
+    notify(reply); close();
+  }
+  async function saveTrainingVideo(signal) {
+    const combined=request.action==='sequence';
+    const range=combined?request.recent:searchTurn?.recent;
+    if(range?.kind!=='training')throw Error('请先查找训练，再指定训练里的视频。');
+    clearTimeout(previewTimer.current);
+    const rows=(await ctx.ask('recent',range,signal)).map(resultEntry);
+    if(signal.aborted)return;
+    if(combined)show(rows,{recent:range});
+    else if(!sameOrder(searchTurn.order,rows)||!sameVideos(searchTurn.videoOrder,rows))
+      throw Error('训练或视频列表已变化，请重新查询后再收藏。');
+    const target=trainingVideo(rows,request);
+    if(!target)throw Error('无法确定唯一的视频，未收藏。请按列表中的视频编号指定，或说「第二次训练的第一个视频」。');
+    const number=videoOrder(rows).indexOf(target.to)+1;
+    const reply=await ensureBookmark(ctx,target,false,signal);
+    if(signal.aborted)return;
+    chat.append({kind:'receipt',prompt:'收藏视频 '+number,reply:'视频 '+number+' · '+reply});
+    notify('《'+target.title+'》'+reply);
+    change('');
+  }
   async function submit(signal) {
     const text=value.trim();
     if(!text)return;
+    if(mode==='team' && request.action==='hold') {setError(request.message);return;}
+    if(mode==='team' && ['mark','comment','reply'].includes(request.action))return previewDiscussion(request);
+    if(mode==='team' && request.action==='assist') {
+      if(!discussion.current)throw Error('请先打开要留言的内容。');
+      if(text.length>500)throw Error('较长的留言请直接输入「评论」和正文。');
+      setSending(text);
+      const plan=await ctx.ask('interpret',{input:text},signal);
+      if(!signal.aborted)previewDiscussion(suggestedComment(text,plan));
+      return;
+    }
     if((mode==='team' && request.action==='withhold') || (mode==='web' && withholdWeb(text))) {
       setError('未发送联网请求。请单独输入一组公开关键词，或回到「问一问」查队内资料。');return;
     }
@@ -345,6 +396,7 @@ function Conversation({close,chat}) {
       }
       return;
     }
+    if(trainingBookmark)return saveTrainingVideo(signal);
     if(request.action==='collect') return collect();
     // The generic submit path can never publish, including dictation, Enter and IME.
     if(request.action==='publish') {
@@ -385,7 +437,7 @@ function Conversation({close,chat}) {
   const writing=mode==='draft' && value.trim() && !requiresReview(value);
   const empty=!chat.loading&&!chat.turns.length && !sending;
   useEffect(()=>{
-    chat.hold.current=!!(busy||value||draft||selection.length||removal||chat.confirm||mode!=='team');
+    chat.hold.current=!!(busy||value||draft||review||selection.length||removal||chat.confirm||mode!=='team');
   });
   const preview=mode==='team' && !!value.trim() && !sending && (results.length>0 || command ||
     request.action==='search' && (list || remote));
@@ -401,12 +453,15 @@ function Conversation({close,chat}) {
   }};
   function rowList(rows,live,action) {
     const locked=busy||(!live&&composing);
+    const order=videoOrder(rows);
     return <div className="command-results" aria-label="搜索结果">
       {rows.map((row,i)=><div className="jarvis-row" key={row.to+i}>
         <button type="button" id={live?'cmd-'+i:undefined} disabled={locked}
           className={live&&selectedByKey.current&&active===i?'highlight':''}
-          onFocus={()=>{if(live)setActive(i);}} onClick={()=>choose(row,action||'open')}>
-          <span className="jarvis-index">{i+1}</span><span>{row.title||'上次选择的内容'}{row.excerpt&&<em>{row.excerpt}</em>}</span>
+          onFocus={()=>{if(live)setActive(i);}} onClick={()=>live&&trainingBookmark&&action==='bookmark'?submitAction():choose(row,action||'open')}>
+          <span className="jarvis-index">{i+1}</span><span>{row.title||'上次选择的内容'}{row.excerpt&&<em>{row.excerpt}</em>}
+            {row.clips?.map(clip=><em key={clip.to}>视频 {order.indexOf(clip.to)+1} · {clip.title}</em>)}
+            {row.clips?.length===0&&<em>暂无视频</em>}</span>
           <small>{actions[action]||row.tag}</small><ChevronRight size={14}/>
         </button>
         {!action && row.ref && <button type="button" disabled={locked} aria-label={'收藏 '+row.title} title="收藏" onClick={()=>choose(row,'bookmark')}><Bookmark size={16}/></button>}
@@ -451,11 +506,24 @@ function Conversation({close,chat}) {
     </article>;
   }
   return <Modal open onOpenChange={visible=>{if(!visible&&(!busy||sending))close();}} title="Jarvis"
-    data-kapok-sensitive="" className={'search-modal jarvis chat-dialog'+(chat.browsing?' browsing':'')+(draft?' reviewing':'')}
-    headerActions={!draft&&<ChatTools chat={guarded} disabled={busy}/>}
+    data-kapok-sensitive="" className={'search-modal jarvis chat-dialog'+(chat.browsing?' browsing':'')+(draft||review?' reviewing':'')}
+    headerActions={!draft&&!review&&<ChatTools chat={guarded} disabled={busy}/>}
     onOpenAutoFocus={event=>{event.preventDefault();if(!window.matchMedia('(pointer:coarse)').matches)input.current?.focus();}}>
     <div ref={sensitive} className="chat-layout">
-    {chat.loading ? <p className="chat-caption" role="status">正在同步对话…</p> : draft ? <div className="jarvis-review">
+    {chat.loading ? <p className="chat-caption" role="status">正在同步对话…</p> : review ? <div className="jarvis-review">
+      <strong>{review.title}{review.at!=null && ' · '+timeLabel(review.at)}</strong>
+      <p className="chat-caption">{review.mark?'仅自己可见，保存在成长记录中。':'发送后，有权阅读这条内容的队友可以看到。'}</p>
+      {review.linked&&<p>回复 {review.linked.authorName||'队友'}「{review.linked.text.slice(0,80)}」</p>}
+      <label>{review.mark?'私人备注（选填）':review.linked?'回复内容':'评论内容'}
+        <textarea rows={4} maxLength={2000} disabled={busy} value={review.body}
+          onChange={e=>setReview({...review,body:e.target.value})}/></label>
+      {error&&<p role="alert">{error}</p>}
+      <div className="jarvis-actions">
+        <button className="btn" disabled={busy} onClick={()=>{setReview(null);setError('');}}>返回原文</button>
+        <button className="btn primary" disabled={busy||(!review.mark&&!review.body.trim())}
+          onClick={()=>perform(sendReviewed)}>{review.label}</button>
+      </div>
+    </div> : draft ? <div className="jarvis-review">
       <label>标题<input maxLength={60} value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label>
       <label>正文<textarea rows={6} maxLength={5000} value={draft.body} onChange={e=>setDraft({...draft,body:e.target.value})}/></label>
       <label>类别<select value={draft.category} onChange={e=>setDraft({...draft,category:e.target.value})}>
@@ -483,7 +551,7 @@ function Conversation({close,chat}) {
           {chat.turns.map(transcript)}
           {sending&&<article className="chat-turn" data-latest="true">
             <p className="chat-prompt">{sending}</p>
-            <p role="status">{mode==='web'||request.action==='web'?'正在查找公开资料…':'正在查找答案…'}</p>
+            <p role="status">{mode==='web'||request.action==='web'?'正在查找公开资料…':request.action==='assist'?'正在辨认留言原文…':'正在查找答案…'}</p>
           </article>}
         </div>
         <div className="chat-dock">
@@ -503,6 +571,9 @@ function Conversation({close,chat}) {
           {error&&<p role="alert">{error}</p>}
           {busy&&!sending&&<p role="status">正在处理…</p>}
           {mode==='team'&&<>
+        {['mark','comment','reply'].includes(request.action)&&<p className="jarvis-help">
+          {request.action==='mark'?'将在成长记录中做私人标记。':'将打开队内'+(request.action==='reply'?'回复':'评论')+'预览，确认后才发送。'}
+        </p>}
         {direct && <div className="jarvis-actions">
           <span>回车预览。直接发布后全队可读。</span>
           <button className="btn primary" type="button" disabled={busy}
@@ -540,7 +611,7 @@ function Conversation({close,chat}) {
               </div>
               {mode!=='web'&&<Voice key={mode} ctx={ctx} disabled={busy} onStart={captureNow} onError={setError} onText={t=>change((input.current?.value??value)+t)}/>}
               {sending?<button className="jarvis-send" type="button" aria-label="停止回答" onClick={event=>{event.preventDefault();stopReading();}}><Square size={14} fill="currentColor"/></button>:
-                <button className="jarvis-send" type="submit" aria-label={mode==='draft'?'整理成复盘':mode==='web'?'搜索公开资料':direct?'预览复盘':'执行指令'} disabled={busy||!value.trim()}><ArrowUp size={18}/></button>}
+                <button className="jarvis-send" type="submit" aria-label={mode==='draft'?'整理成复盘':mode==='web'?'搜索公开资料':direct?'预览复盘':({comment:'预览评论',reply:'预览回复',mark:'预览私人标记'})[request.action]||'执行指令'} disabled={busy||!value.trim()}><ArrowUp size={18}/></button>}
             </div>
           </form>
       {mode==='draft' && <div className="jarvis-actions"><button className="btn" disabled={busy||!value.trim()}

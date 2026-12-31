@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kapok · 视频导入与 Jarvis 操作流程</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#183c30;--green:#185a43;--faint:#d4dace;--muted:#53685f;--paper:#fcfaf3;--warn:#963710}
+body{margin:0;color:var(--ink);font:16px/1.65 "PingFang SC","Microsoft YaHei",sans-serif;background:#e6e9e2}
+section{position:relative;margin:26px auto;max-width:1100px;min-height:775px;padding:38px 56px;background:var(--paper);break-after:page}
+section:last-child{break-after:auto}
+header,footer{display:flex;justify-content:space-between;align-items:center;gap:16px}
+header{border-bottom:1px solid var(--ink);padding-bottom:13px}
+header b{font:700 22px Georgia,serif;letter-spacing:.07em}
+header span,footer,h2,.step small{font-size:14px;letter-spacing:.035em}
+h1{font:600 40px/1.3 "Songti SC",serif;margin:24px 0 3px}
+h2{margin:26px 0 10px;font-weight:600}
+p{margin:0;color:var(--muted)}
+.flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:30px}
+.step{position:relative;background:#e5eee5;padding:16px 18px;min-height:145px}
+.step small{display:block;color:var(--green);font-weight:600}
+.step b{font-size:20px;display:block;margin:4px 0}
+.step p,footer{font-size:14px}
+.step:not(:last-child)::after{content:'→';display:block;position:absolute;font:22px/1 sans-serif;top:calc(50% - 11px);right:-26px;color:var(--muted)}
+.wait{background:#f8e7db}.wait small,.wait b{color:var(--warn)}
+.future{background:none;outline:1px dashed #95a496;outline-offset:-1px}
+.row{display:grid;align-items:center;grid-template-columns:1fr 1.25fr 1.8fr;gap:20px;padding:12px 0;border-top:1px solid var(--faint);font-size:15px}
+.row span{color:var(--muted)}
+.row i{font-style:normal;padding-right:14px}
+.row i:after{float:right;content:'→';color:var(--muted)}
+.row b{font-weight:600}
+.example{font-size:15px;margin-top:21px;padding:15px 20px;background:var(--ink);color:var(--paper)}
+.example b{margin-right:15px;color:#cce4af}
+footer{margin-top:24px;border-top:1px solid var(--ink);padding-top:10px;color:var(--muted)}
+@media screen and (max-width:850px){
+section{padding:26px 20px;margin:0 auto 14px}h1{font-size:29px}.flow,.row{grid-template-columns:1fr}
+.step{min-height:auto}.step:not(:last-child)::after{content:'↓';top:auto;right:50%;bottom:-25px}.row{gap:4px}.row i:after{content:none}
+}
+@page{size:1100px 850px;margin:0}
+@media print{body{background:var(--paper);print-color-adjust:exact;-webkit-print-color-adjust:exact}section{min-height:848px;margin:0}}
+</style>
+<section>
+  <header><b>KAPOK</b><span>队伍管理　/　B 站投稿　　01</span></header>
+  <h1>管理员选时间，队员按活动日回看</h1>
+  <p>公开空间读取已验证。官方应用授权完成后，再接入管理员预览和上架。</p>
+  <h2>一次手动导入</h2>
+  <div class="flow">
+    <div class="step"><small>01　已实测</small><b>确认官方空间</b><p>读取公开投稿，核对 BV 号、标题、投稿日和封面。</p></div>
+    <div class="step wait"><small>02　等待申请</small><b>官方账号授权</b><p>应用获批 ARC_BASE 后，由队伍官方号完成 OAuth 授权。</p></div>
+    <div class="step"><small>03　本地工具已就绪</small><b>按投稿日筛选</b><p>按北京时间选起止日。核对分页、重复 BV 和已知历史投稿。</p></div>
+    <div class="step future"><small>04　待开发</small><b>勾选后上架</b><p>管理员校对日期与分类。每个 BV 单独入库，不自动定期同步。</p></div>
+  </div>
+  <h2>再次查询时如何处理　·　拟定规则</h2>
+  <div class="row"><b>没有收录过</b><i>进入待选列表</i><span>保留原始标题和封面，简介留空。</span></div>
+  <div class="row"><b>站内已经存在</b><i>跳过已有记录</i><span>保留队员改过的标题、分类和手动封面。</span></div>
+  <div class="row"><b>撤回或删除过</b><i>默认排除</i><span>只有管理员明确选中后，才重新导入。</span></div>
+  <div class="row"><b>日期或分类不明确</b><i>请管理员核对</i><span>标题无日期时，用北京时区的投稿日。</span></div>
+  <div class="example"><b>示例</b>12 月 18 日投稿的两段「1217 大学城训练」，会分别出现在 12 月 17 日的队内动态里。</div>
+  <footer><span>本轮只读验证，没有新增生产记录。</span><span>01 / 02</span></footer>
+</section>
+<section>
+  <header><b>KAPOK</b><span>Jarvis　/　口述与操作　　02</span></header>
+  <h1>说出目标，再核对发给谁</h1>
+  <p>Jarvis 先分清查询、私人记录和队内发言。这里展示本地候选版的处理流程。</p>
+  <h2>一次对话</h2>
+  <div class="flow">
+    <div class="step"><small>01　输入</small><b>文字或语音</b><p>Whisper 转写语音，保留原话。录音结束不会自动公开。</p></div>
+    <div class="step"><small>02　理解</small><b>识别你的意图</b><p>常用指令在本机识别。间接说法可请 GPT 提取原话。</p></div>
+    <div class="step"><small>03　核对</small><b>确认对象和范围</b><p>核对当前录像、时间点或评论。改口或有歧义时暂停。</p></div>
+    <div class="step"><small>04　执行</small><b>凭回执显示结果</b><p>用当前成员身份执行。发送前展示正文，成功后给出回执。</p></div>
+  </div>
+  <h2>说法不同，结果也不同</h2>
+  <div class="row"><b>「最近三条视频」</b><i>队内检索</i><span>只列出你有权看的内容，可以继续按序号操作。</span></div>
+  <div class="row"><b>「标记两分五秒」</b><i>仅自己可见</i><span>核实录像与片长，保存私人标记和备注。</span></div>
+  <div class="row"><b>「回复这条评论」</b><i>核对留言与原文</i><span>点「发送回复」后，读者可在原讨论串看到。</span></div>
+  <div class="row"><b>「想和写，今天…」</b><i>整理复盘</i><span>可保留原文，确认发布后才进入队内动态。</span></div>
+  <div class="example"><b>联网</b>明确说「联网查飞盘规则」后才查公开网页。只提交本次公开关键词，不附带队内资料或历史对话。</div>
+  <footer><span>文字模型 GPT-OSS 20B　·　语音 Whisper Large V3 Turbo　·　公开检索 Parallel</span><span>02 / 02</span></footer>
+</section>
+</html>

@@ -5,6 +5,8 @@ import { createService } from '../../lib/server/domain.ts';
 import { actorKey } from '../helpers/identity-fixture.mjs';
 import { dispatchApi } from '../../lib/server/http.ts';
 import { saveNote, prepareSave } from '../../app/workspace-ui/growth.js';
+import { sameVideos, trainingVideo, videoOrder } from '../../app/workspace-ui/jarvis-sequence.js';
+import { storedTurn } from '../../lib/jarvis-turn.js';
 import { catalog, freshBookmarks, pendingPublication, localMatches, keywords, parseRequest, resolveTarget, resultEntry, ensureBookmark, suggestNote } from '../../app/workspace-ui/jarvis-model.js';
 
 const {admin,author,member,outsider}=principals;
@@ -75,6 +77,57 @@ test('real mobile wording lists videos by publication, mixes both sources and fe
   await db.prepare("UPDATE memberships SET status='paused' WHERE user_id=?").bind(ids.author).run();
   await db.prepare("UPDATE videos SET status='deleted' WHERE id=?").bind(fresh.id).run();
   assert.deepEqual((await find()).map(r=>r.video),[old.id]);
+});
+
+test('training commands compose reads, date ordering and exactly one scoped bookmark',()=>{
+  const request={kind:'training',count:3,mine:false,filter:''};
+  assert.deepEqual(parseRequest('查询训练档案').recent,{...request,count:10});
+  for(const phrase of ['帮我找最近的三次训练','在一次对话当中帮我做三次训练',
+    '帮我找最近的三次训练，查询训练档案，根据最新的时间来归类，给我反馈结果']) {
+    assert.deepEqual(parseRequest(phrase).recent,request,phrase);
+  }
+  for(const phrase of ['帮我找最新的三次训练，然后把最近三次训练中的第二个视频收藏起来',
+    '先查找最近三次训练，按训练日期从新到旧排序，然后把第二个视频收藏起来，最后告诉我结果',
+    '查询训练档案，最近三次训练按时间从新到旧，收藏第二个视频，再反馈给我',
+    '幫我找最近的三次訓練，然後把其中的第二個視頻收藏起來。',
+    '从训练档案里找最近3次训练，再收藏第2个视频']) {
+    assert.deepEqual(parseRequest(phrase),{action:'sequence',recent:request,session:null,index:1,subject:'视频'},phrase);
+  }
+  for(const rest of ['不要收藏第二个视频','把第二个视频收藏起来，算了','收藏第一个视频，改成第二个',
+    '把最近五次训练中的第二个视频收藏起来','收藏第二个视频并发布动态','收藏第二个视频吗？',
+    '把第一和第二个视频收藏起来','按日期从旧到新排序，收藏第二个视频']) {
+    assert.equal(parseRequest('帮我找最近三次训练，然后'+rest).action,'hold',rest);
+  }
+  assert.equal(parseRequest('想和写，帮我找最近三次训练然后收藏第一个视频').action,'draft');
+  assert.equal(parseRequest('评论：帮我找最近三次训练然后收藏第一个视频').action,'comment');
+});
+
+test('training video ordinals use visible clips in session order and fail closed when restored order changes',async t=>{
+  const {service:s,db}=await fixture(t);
+  const training=day=>s.saveTraining(admin,null,{title:'场次 '+day,description:'',date:'2026-09-'+day,status:'published'},'t'+day);
+  const add=(tr,position,key)=>s.addVideo(admin,tr.id,{title:key,source:'bilibili',url:'https://www.bilibili.com/video/BV1xx411c7m'+key+'/',position},key);
+  const newest=await training(24),empty=await training(23),older=await training(22);
+  const second=await add(newest,2,'E'),first=await add(newest,1,'D'),third=await add(older,0,'F');
+  await add(await training(21),0,'G');
+  const recent=parseRequest('最近三次训练').recent;
+  const get=async()=> (await s.jarvis(member,'recent',recent)).map(resultEntry);
+  const rows=await get();
+  assert.deepEqual(rows.map(r=>r.ref.id),[newest.id,empty.id,older.id]);
+  assert.equal(trainingVideo(rows,parseRequest('找最近三次训练，然后收藏第二个视频')).ref.id,second.id);
+  const follow=text=>resolveTarget(parseRequest(text),null,rows,[]);
+  assert.equal(follow('把第一个视频收藏起来').ref.id,first.id);
+  assert.equal(follow('收藏第三次训练的第一个视频').ref.id,third.id);
+  assert.equal(follow('收藏第三个视频').ref.id,third.id);
+  assert.equal(follow('收藏第一次训练的视频'),null);
+  assert.equal(follow('收藏第二次训练的第一个视频'),null);
+  assert.equal(follow('收藏第四个视频'),null);
+  const turn=storedTurn({id:crypto.randomUUID(),time:1,kind:'team',prompt:'最近三次训练',recent,order:rows.map(r=>r.to),videoOrder:videoOrder(rows)});
+  assert.ok(sameVideos(turn.videoOrder,rows));
+  assert.ok(!sameVideos(undefined,rows));
+  await db.prepare("UPDATE videos SET status='deleted' WHERE id=?").bind(first.id).run();
+  const changed=await get();
+  assert.ok(!sameVideos(turn.videoOrder,changed));
+  assert.equal(videoOrder(changed).length,2);
 });
 
 test('Jarvis returns evidence from the correct video and only active time comments',async t=>{

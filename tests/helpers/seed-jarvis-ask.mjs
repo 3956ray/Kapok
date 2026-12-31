@@ -2,8 +2,10 @@
 import {mkdir} from 'node:fs/promises';
 import {createSharingFixture,principals} from './sharing-browser-fixture.mjs';
 
-const persist='.sites-runtime/ask/state';
-await mkdir('.sites-runtime/ask',{recursive:true});
+const name=process.argv[2]||'ask';
+if(!/^ask(?:-\d+)?$/.test(name))throw Error('Use a fresh ask-<number> fixture');
+const persist='.sites-runtime/'+name+'/state';
+await mkdir('.sites-runtime/'+name,{recursive:true});
 await mkdir(persist);
 const {admin,author}=principals;
 const {service:s,db,dispose}=await createSharingFixture({persist});
@@ -15,6 +17,8 @@ try {
     return video;
   };
   await add('反手长传','2026-12-19','BV1xx411c7mD','2026-12-21T12:00:00Z');
+  if(process.argv.includes('--sequence'))
+    await add('切入时机','2026-11-17','BV1xx411c7mF','2026-11-18T12:00:00Z');
   const game=await add('广州比赛下半场','2026-09-01','BV1xx411c7mE','2026-12-24T12:00:00Z');
   await s.saveComment(author,game.id,null,{text:'破联防时先连续倒盘，耐心等待，弱侧出现空位后再向前传球。',timestampSec:215,referenceTimes:[215],rootId:null},'comment');
   const post=await s.saveLearningPost(author,null,{kind:'video',category:'基本功',title:'正手出盘示范',video:{source:'youtube',url:'https://youtu.be/dQw4w9WgXcQ'}},'post');

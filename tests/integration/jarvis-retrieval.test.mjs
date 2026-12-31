@@ -131,6 +131,15 @@ test('The short zone offense question retrieves offensive material only and reta
   assert.deepEqual(reply.rows.map(r=>resultEntry(r).to),[targets[0]]);
   assert.deepEqual(docs.map(d=>d.title),['区域进攻']);
   assert.equal(reply.answer,'先横传 [1]');
+  const offline=await service.jarvis(member,'answer',{terms,input,discover:true});
+  assert.equal(offline.answer,'');
+  assert.deepEqual(offline.rows,await service.jarvis(member,'search',{terms,discover:true}));
+  const failing=createService({db,jarvisLimit:{async limit(){return {success:true};}},
+    jarvis:{async fetch(){
+      await db.prepare("UPDATE trainings SET status='hidden' WHERE title='区域进攻'").run();
+      return new Response(null,{status:503});
+    }}});
+  assert.deepEqual(await failing.jarvis(member,'answer',{terms,input,discover:true}),{rows:[],answer:''});
 });
 
 test('Jarvis uses one retrieval per preview, answer and final grant recheck across 1000 synthetic trainings',async t=>{

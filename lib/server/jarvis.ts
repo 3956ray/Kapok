@@ -17,7 +17,7 @@ const common = `
     SELECT t.*,coalesce(a.disc_name,'')||' '||coalesce(a.jersey_number,'')||'号 '||t.date||' 训练' meta
     FROM trainings t JOIN scope s ON t.team_id=s.team LEFT JOIN profiles a ON a.user_id=t.publisher_id WHERE t.status IN ('published','archived')
   ), media AS (
-    SELECT v.id,v.title,v.publisher_id,t.title training_title,t.id parent,t.workspace_details details,t.meta||' '||t.title||' 视频' meta,coalesce(v.url,'/api/v1/videos/'||v.id||'/media') media_key
+    SELECT v.id,v.title,v.position,v.publisher_id,t.title training_title,t.id parent,t.workspace_details details,t.meta||' '||t.title||' 视频' meta,coalesce(v.url,'/api/v1/videos/'||v.id||'/media') media_key
     FROM trainings_view t JOIN videos v ON v.training_id=t.id WHERE ${topicVideoVisible}
   ), posts AS (
     SELECT lpub.*,lp.owner_id publisher_id,coalesce(a.disc_name,'')||' '||coalesce(a.jersey_number,'')||'号 '||
@@ -99,13 +99,16 @@ export function createJarvis({db, activeMember}: Pick<LearningDependencies,'db'|
       if (!['video','reflection','training','announcement','topic_collection','article','all'].includes(kind)
         || !Number.isInteger(count) || count<1 || count>30 || typeof mine!=='boolean'
         || typeof filter!=='string' || filter.length>64) throw invalid();
+      // Keep the training limit independent of the number of videos in each session.
+      const clips=kind==='training'?`, (SELECT json_group_array(json_object('id',id,'title',title))
+          FROM (SELECT id,title FROM media WHERE parent=recent.id ORDER BY position,id)) AS clips`:'';
       const list=await db.prepare(scope+recent+(kind==='training'?trainingDates:timeline)+`
-        SELECT kind,id,title,video,publishedAt,caption,genre FROM recent
+        SELECT kind,id,title,video,publishedAt,caption,genre${clips} FROM recent
         WHERE (?='all' OR genre=?)
           AND (?=0 OR owner=?) AND instr(lower(title||' '||coalesce(caption,'')),lower(?))>0
         ORDER BY publishedAt DESC,kind,id,video LIMIT ?`)
         .bind(before.membership.teamId,...guard.values,kind,kind,Number(mine),before.user.id,filter.trim(),count).all();
-      result=list.results;
+      result=kind==='training'?list.results.map(row=>({...row,clips:JSON.parse(String(row.clips))})):list.results;
     } else if (task === 'search' || task==='answer') {
       const {terms} = payload as {terms:string[][]};
       if (!Array.isArray(terms) || !terms.length || terms.length>6 || terms.some(list=>!Array.isArray(list)
@@ -142,11 +145,19 @@ export function createJarvis({db, activeMember}: Pick<LearningDependencies,'db'|
         else {
           const prompt=JSON.stringify({question:input,documents:evidence.map(({title,excerpt,at},i)=>
             ({n:i+1,title:String(title).slice(0,100),excerpt,seconds:at}))});
-          const summary=await external('answer',prompt);
+          let summary;
+          try { summary=await external('answer',prompt); }
+          catch(error) {
+            if (!(error instanceof DomainError) || error.code!=='SERVICE_UNAVAILABLE') throw error;
+            // No second client round trip on degraded AI. A withdrawal during
+            // generation must also be reflected in the evidence-only response.
+            summary=null;
+          }
           // A grant, note or comment may have changed while GPT was working.
-          if (JSON.stringify(rows)!==JSON.stringify(await read()))
+          const current=await read();
+          if (summary && JSON.stringify(rows)!==JSON.stringify(current))
             throw new DomainError('FORBIDDEN','资料或权限已变化，请重新查询。',403);
-          result={rows:evidence,answer:summary && typeof summary==='object' && 'answer' in summary &&
+          result={rows:summary?evidence:current,answer:summary && typeof summary==='object' && 'answer' in summary &&
             typeof summary.answer==='string' ? summary.answer : ''};
         }
       }

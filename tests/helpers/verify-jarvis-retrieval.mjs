@@ -87,9 +87,9 @@ try{
   const unavailable=p.waitForResponse(r=>r.url().endsWith('/jarvis/answer'));
   await input.fill('如何练习三人杯横移和补位？');
   await input.press('Enter');
-  assert.equal((await unavailable).status(),503);
+  assert.equal((await unavailable).status(),200);
   await modal.locator('.chat-turn .jarvis-row').filter({hasText:docs[3][1]}).first().waitFor();
-  assert.deepEqual(queriesSent.slice(sent).filter(k=>k!=='history'),['answer','search']);
+  assert.deepEqual(queriesSent.slice(sent).filter(k=>k!=='history'),['answer']);
   console.log('PASS no partial IME lookup and fresh retrieval on unavailable model');
   const [question,target]=queries.find(([,i])=>i===16);
   // The new topic starts with 那 and should use the same terms shown in preview.

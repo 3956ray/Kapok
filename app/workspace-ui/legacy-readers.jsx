@@ -77,6 +77,6 @@ export function AnnouncementReader({ id }) {
         <p><TextLinks text={article.text}/></p>
       </div>
     </article>
-    {article.status === 'published' && <DiscussionPanel kind="announcement" id={article.id} />}
+    {article.status === 'published' && <DiscussionPanel kind="announcement" id={article.id} title={article.title} />}
   </div>;
 }
