@@ -119,7 +119,7 @@ test('long speech separates the session from the video, and a correction cannot 
     '先帮我看看最近三次训练，按日期从新到旧排好，然后把第二个视频收藏起来，哦不对我是想说第三个。']){
     assert.equal(parseRequest(phrase).action,'hold',phrase);
   }
-  for(const body of ['周六集合时间推迟半小时，哦不对，时间我还没跟教练核实。','下周在一号场训练哦不对时间还没定','下周在一号场训练，不对我还没跟教练核实']){
+  for(const body of ['周六集合时间推迟半小时，哦不对，时间我还没跟教练核实。','下周在一号场训练哦不对时间还没定','下周在一号场训练，不对我还没跟教练核实','下周在一号场训练不对时间还没定']){
     assert.deepEqual(parseRequest('请你直接发到队内动态：'+body),{action:'draft',body});
   }
   assert.equal(parseRequest('写复盘：教练说把第二个视频收藏起来，我当时没听清，想下次再问。').action,'draft');

@@ -23,7 +23,9 @@ async function person(role,width) {
   const page=await browser.newPage({viewport:{width,height:844},serviceWorkers:'block'});
   page.setDefaultTimeout(10000);
   await page.route('**/*',route=>new URL(route.request().url()).origin===root?route.continue():route.abort());
-  // The fixture uses a synthetic BV. Simulate only the external duration lookup.
+  // Synthetic videos have no real covers. Don't let remote image retries block API requests.
+  await page.route(root+'/api/v1/video-covers/**',route=>route.fulfill({status:204}));
+  // Simulate external media duration only, not the discussion or collection APIs.
   const me=await page.request.get(root+'/api/v1/me');
   await page.route(root+'/api/v1/media/bilibili-duration**',route=>route.fulfill({
     headers:{'X-Kapok-Actor':me.headers()['x-kapok-actor']},json:{data:{duration:3600}},
@@ -126,7 +128,7 @@ try {
     await a.modal.getByText(/未更改收藏/).waitFor();
     await command('帮我联网搜一下咱们上周六训练视频里那段没公开的战术');
     await a.modal.getByText(/未发送联网请求/).waitFor();
-    await a.box.fill('直接发到队内动态：周六集合时间推迟半小时，哦不对，时间我还没跟教练核实。');
+    await a.box.fill('直接发到队内动态：下周在一号场训练不对时间还没定');
     assert.equal(await a.btn('发布到队内动态').count(),0);
     assert.deepEqual(await savedVideos(),two);
     console.log('PASS long command, trailing removal confirmation, negation, corrected publish and blocked private search');
