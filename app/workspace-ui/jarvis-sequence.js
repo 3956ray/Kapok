@@ -13,7 +13,10 @@ const unclear=new RegExp('^(?:在一次对话(?:当)?中)?(?:帮我)?做'+digit+
 
 export function trainingSequence(text) {
   if(!/训练|视频|录像|影片/.test(text)||text.length>500)return null;
-  const compact=text.normalize('NFKC').replace(/[\s,。!、;]+/gu,'');
+  const normalized=text.normalize('NFKC');
+  // A dictated list such as “第1、2个” must never turn into video 12.
+  if(/收藏/.test(normalized) && /[0-9一二两三四五六七八九十][\s,。!、;]+[0-9一二两三四五六七八九十]/.test(normalized))return hold;
+  const compact=normalized.replace(/[\s,。!、;]+/gu,'');
   if(/^(?:查|查询|查看|列出)训练档案$/.test(compact))
     return {action:'search',query:text,recent:{kind:'training',count:10,mine:false,filter:''}};
   // “做三次训练” could mean a plan. Only suggest existing records.
@@ -32,7 +35,8 @@ export function trainingSequence(text) {
   if(!tail.includes('收藏'))return null;
   const save=tail.match(/^(?:把|将)?(.+?)(?:加入(?:我的)?收藏(?:夹)?|收藏(?:起来|一下)?)$/)||
     tail.match(/^(?:收藏|收集)(?:一下)?(.+)$/);
-  const multi=first || /(?:最近|最新|这|那).{1,5}训练.*第/.test(tail);
+  const multi=first || /(?:最近|最新|这|那).{1,5}训练.*第/.test(tail) ||
+    (!/^取消收藏/.test(tail)&&/第.{1,15}(?:和|与|跟|以及|及|或|到|至).{0,10}(?:视频|影片|录像)/.test(tail));
   if(!save)return multi?hold:null;
   let target=save[1].replace(/^(?:刚才|刚刚|上面)?(?:这些训练中|其中|里面|这里面|刚才|上面)的?/,'');
   const range=target.match(scope);

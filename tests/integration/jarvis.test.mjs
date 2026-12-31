@@ -82,6 +82,10 @@ test('real mobile wording lists videos by publication, mixes both sources and fe
 test('training commands compose reads, date ordering and exactly one scoped bookmark',()=>{
   const request={kind:'training',count:3,mine:false,filter:''};
   assert.deepEqual(parseRequest('查询训练档案').recent,{...request,count:10});
+  assert.equal(parseRequest('把第12个视频收藏起来').index,11);
+  for(const phrase of ['把第1、2个视频收藏起来','把第１，２个视频收藏起来','收藏第1 2个视频',
+    '把第一个和第二个视频收藏起来','找最新的三次训练，按时间排序，再把第1、2个视频收藏起来'])
+    assert.equal(parseRequest(phrase).action,'hold',phrase);
   for(const phrase of ['帮我找最近的三次训练','在一次对话当中帮我做三次训练',
     '帮我找最近的三次训练，查询训练档案，根据最新的时间来归类，给我反馈结果']) {
     assert.deepEqual(parseRequest(phrase).recent,request,phrase);
